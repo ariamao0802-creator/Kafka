@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Трекер прогресу</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>🍄 Трекер прогресу</h1>
+  <nav id="nav" hidden>
+    <span id="sync" class="small" title="Стан синхронізації">●</span>
+    <button id="btnTasks">Завдання</button>
+    <button id="btnLog">Журнал змін</button>
+    <button id="btnLogout">↪ Вийти</button>
+  </nav>
+</header>
+
+<main>
+  <section id="login" class="card">
+    <h2>Доступ лише для команди</h2>
+    <input type="password" id="pw" placeholder="Пароль учасника" autocomplete="current-password">
+    <button id="btnLogin" class="primary">Увійти</button>
+    <p id="loginErr" class="err" hidden></p>
+  </section>
+
+  <section id="app" hidden>
+    <div class="toolbar">
+      <select id="sort">
+        <option value="name">За назвою</option>
+        <option value="most">Спершу майже готові</option>
+        <option value="least">Спершу найменш готові</option>
+      </select>
+      <input id="search" placeholder="Пошук…">
+      <button id="btnAdd" class="primary">+ Новий тайтл</button>
+    </div>
+    <div id="stats" class="stats"></div>
+    <div id="list"></div>
+  </section>
+</main>
+
+<div id="toast" hidden></div>
+
+<dialog id="dlgTitle">
+  <form method="dialog" id="formTitle">
+    <h2 id="dlgTitleHead">Новий тайтл</h2>
+    <label>Назва <input name="name" required></label>
+    <label>Кодова назва <input name="codename"></label>
+    <div class="row3">
+      <label>Усього <input name="total" type="number" min="0" value="0"></label>
+      <label>Перекладено <input name="translated" type="number" min="0" value="0"></label>
+      <label>Викладено <input name="published" type="number" min="0" value="0"></label>
+    </div>
+    <p id="derivedNote" class="small" hidden>Перекладено/викладено рахуються за розділами.</p>
+    <div class="row2">
+      <label>Статус у нас
+        <select name="ourStatus"><option>В процесі</option><option>Завершено</option><option>Покинуто</option></select></label>
+      <label>Статус оригіналу
+        <select name="origStatus"><option>Онгоінг</option><option>Завершено</option><option>Перерва</option></select></label>
+    </div>
+    <label>Оригінал (посилання) <input name="origUrl" type="url"></label>
+    <label>Наш сайт (посилання) <input name="siteUrl" type="url"></label>
+    <label>Звуки <input name="sounds"></label>
+    <div class="actions">
+      <button type="button" id="cancelTitle">Скасувати</button>
+      <button type="submit" class="primary" id="saveTitle">Додати</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgDetail">
+  <h2 id="dName"></h2>
+  <p class="small" id="dMeta"></p>
+  <div id="dProgress"></div>
+  <h3>Розділи</h3>
+  <ul id="chapList" class="chapters"></ul>
+  <div class="addchap">
+    <label id="chapLabel">Номер розділу <input id="chapNum" type="number" step="any" min="0"></label>
+    <button id="btnAddChap" class="primary">+ Додати розділ</button>
+  </div>
+  <p id="chapErr" class="err" hidden></p>
+  <div class="actions">
+    <button id="dEdit">Редагувати</button>
+    <button class="close">Закрити</button>
+  </div>
+</dialog>
+
+<dialog id="dlgLog">
+  <h2>Журнал змін</h2>
+  <ul id="logList"></ul>
+  <div class="actions"><button class="close">Закрити</button></div>
+</dialog>
+
+<dialog id="dlgTasks">
+  <h2>Історія завдань</h2>
+  <div class="row2"><input id="taskText" placeholder="Нове завдання"><button id="addTask" class="primary">Додати</button></div>
+  <ul id="taskList"></ul>
+  <div class="actions"><button class="close">Закрити</button></div>
+</dialog>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
