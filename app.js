@@ -27,7 +27,7 @@ function normalize(d) {
   const n = v => Number(v) || 0;
   return {
     Titles: (d.Titles || []).map(t => ({ ...t, total: n(t.total), translated: n(t.translated), published: n(t.published) })),
-    Chapters: (d.Chapters || []).map(c => ({ ...c, number: Number(c.number), clean: stage(c.clean), translate: stage(c.translate), type: stage(c.type), beta: stage(c.beta) })),
+    Chapters: (d.Chapters || []).filter((c, i, a) => a.findIndex(x => x.id === c.id) === i).map(c => ({ ...c, number: Number(c.number), clean: stage(c.clean), translate: stage(c.translate), type: stage(c.type), beta: stage(c.beta) })),
     Tasks: (d.Tasks || []).map(t => ({ ...t, done: t.done === true || t.done === "TRUE" })),
     Log: d.Log || []
   };
@@ -47,11 +47,12 @@ async function refresh(force) {
     if (e.message === "auth") logout(); else setSync("err");
   }
 }
-async function write(op) {
+let queue = Promise.resolve();
+function write(op) {            // one request at a time, in click order
   pending++; setSync("busy");
-  try { await api(op); } catch (e) { toast("Не вдалося зберегти: " + e.message); }
-  finally { pending--; }
-  if (!pending) refresh(true);
+  queue = queue.then(() => api(op)).catch(e => toast("Не вдалося зберегти: " + e.message))
+    .then(() => { pending--; if (!pending) refresh(true); });
+  return queue;
 }
 function put(sheet, row) {
   const arr = db[sheet], i = arr.findIndex(x => x.id === row.id);
@@ -71,10 +72,12 @@ const chaptersOf = id => db.Chapters.filter(c => c.titleId === id).sort((a, b) =
 function stats(t) {
   const ch = chaptersOf(t.id);
   if (!ch.length) return { total: t.total, translated: t.translated, published: t.published, hasCh: false };
+  // The counters show a chapter NUMBER: the highest chapter whose stages are complete.
+  const upTo = pred => ch.filter(pred).reduce((m, c) => Math.max(m, c.number), 0);
   return {
-    total: Math.max(t.total, ch.length),
-    translated: ch.filter(c => c.translate === 2).length,                       // translation stage done
-    published: ch.filter(c => STAGES.every(([k]) => c[k] === 2)).length,        // every stage done
+    total: Math.max(t.total, ch[ch.length - 1].number),
+    translated: upTo(c => c.beta === 2),                                  // counts only once Бета is done
+    published: upTo(c => STAGES.every(([k]) => c[k] === 2)),              // all four stages done
     hasCh: true
   };
 }
