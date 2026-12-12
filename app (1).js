@@ -1,0 +1,262 @@
+// Progress Tracker front-end. Data lives in Google Sheets via apps-script/Code.gs.
+const API_URL = window.TRACKER_CONFIG.API_URL;
+const POLL_MS = 30000;
+const STAGES = [["clean", "Клін"], ["translate", "Переклад"], ["type", "Тайп"], ["beta", "Бета"]];
+const ICON = ["–", "🕒", "✓"];
+const ICON_TITLE = ["Не розпочато", "В процесі", "Готово"];
+const stage = v => [0, 1, 2].includes(Number(v)) ? Number(v) : 0;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const safeUrl = u => /^https?:\/\//i.test(u) ? u : "";
+const pct = (a, t) => t > 0 ? Math.min(100, Math.round(a / t * 100)) : 0;
+
+let pw = sessionStorage.getItem("pt_pw") || "";
+let db = { Titles: [], Chapters: [], Tasks: [], Log: [] };
+let lastHash = "", pending = 0, editingId = null, detailId = null;
+
+// ---- API ---------------------------------------------------------------
+async function api(body) {
+  // text/plain avoids a CORS preflight, which Apps Script can't answer.
+  const r = await fetch(API_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ pw, ...body }) });
+  const d = await r.json();
+  if (d.error) throw new Error(d.error);
+  return d;
+}
+function normalize(d) {
+  const n = v => Number(v) || 0;
+  return {
+    Titles: (d.Titles || []).map(t => ({ ...t, total: n(t.total), translated: n(t.translated), published: n(t.published) })),
+    Chapters: (d.Chapters || []).map(c => ({ ...c, number: Number(c.number), clean: stage(c.clean), translate: stage(c.translate), type: stage(c.type), beta: stage(c.beta) })),
+    Tasks: (d.Tasks || []).map(t => ({ ...t, done: t.done === true || t.done === "TRUE" })),
+    Log: d.Log || []
+  };
+}
+function setSync(state) { const s = $("#sync"); s.className = "small " + state; }
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; setTimeout(() => t.hidden = true, 4000); }
+
+async function refresh(force) {
+  if (pending && !force) return;
+  try {
+    setSync("busy");
+    const d = await api({ action: "read" });
+    const h = JSON.stringify(d);
+    if (h !== lastHash) { lastHash = h; db = normalize(d); render(); if ($("#dlgDetail").open) renderDetail(); }
+    setSync("ok");
+  } catch (e) {
+    if (e.message === "auth") logout(); else setSync("err");
+  }
+}
+async function write(op) {
+  pending++; setSync("busy");
+  try { await api(op); } catch (e) { toast("Не вдалося зберегти: " + e.message); }
+  finally { pending--; }
+  if (!pending) refresh(true);
+}
+function put(sheet, row) {
+  const arr = db[sheet], i = arr.findIndex(x => x.id === row.id);
+  i < 0 ? arr.push(row) : arr[i] = row;
+  render(); if ($("#dlgDetail").open) renderDetail();
+  return write({ action: "upsert", sheet, row });
+}
+function del(sheet, id) {
+  db[sheet] = db[sheet].filter(x => x.id !== id);
+  render(); if ($("#dlgDetail").open) renderDetail();
+  return write({ action: "delete", sheet, id });
+}
+const addLog = text => put("Log", { id: crypto.randomUUID(), t: new Date().toISOString(), text });
+
+// ---- Derived data --------------------------------------------------------
+const chaptersOf = id => db.Chapters.filter(c => c.titleId === id).sort((a, b) => a.number - b.number);
+function stats(t) {
+  const ch = chaptersOf(t.id);
+  if (!ch.length) return { total: t.total, translated: t.translated, published: t.published, hasCh: false };
+  return {
+    total: Math.max(t.total, ch.length),
+    translated: ch.filter(c => c.translate === 2).length,                       // translation stage done
+    published: ch.filter(c => STAGES.every(([k]) => c[k] === 2)).length,        // every stage done
+    hasCh: true
+  };
+}
+function syncCounts(titleId) {
+  const t = db.Titles.find(x => x.id === titleId); if (!t) return;
+  const s = stats(t);
+  if (s.total !== t.total || s.translated !== t.translated || s.published !== t.published)
+    put("Titles", { ...t, total: s.total, translated: s.translated, published: s.published });
+}
+
+// ---- Main list (codename is intentionally NOT shown here) -----------------
+function render() {
+  const q = $("#search").value.trim().toLowerCase();
+  const mode = $("#sort").value;
+  const ready = t => { const s = stats(t); return pct(s.translated, s.total); };
+  const list = db.Titles
+    .filter(t => !q || t.name.toLowerCase().includes(q) || String(t.codename || "").toLowerCase().includes(q))
+    .sort((a, b) => mode === "most" ? ready(b) - ready(a) : mode === "least" ? ready(a) - ready(b) : a.name.localeCompare(b.name, "uk"));
+
+  const all = db.Titles.map(stats);
+  $("#stats").innerHTML =
+    `<span>Тайтлів: <b>${db.Titles.length}</b></span>` +
+    `<span>В процесі: <b>${db.Titles.filter(t => t.ourStatus === "В процесі").length}</b></span>` +
+    `<span>Перекладено: <b>${all.reduce((s, x) => s + x.translated, 0)}</b></span>` +
+    `<span>Викладено: <b>${all.reduce((s, x) => s + x.published, 0)}</b></span>`;
+
+  $("#list").innerHTML = list.map(t => {
+    const s = stats(t), orig = safeUrl(t.origUrl), site = safeUrl(t.siteUrl);
+    return `<article class="item">
+      <h3><span>${esc(t.name)}</span><span class="small">${pct(s.translated, s.total)}% перекладено</span></h3>
+      <div class="tags"><span class="tag">У нас: ${esc(t.ourStatus)}</span><span class="tag">Оригінал: ${esc(t.origStatus)}</span>${t.sounds ? `<span class="tag">Звуки: ${esc(t.sounds)}</span>` : ""}</div>
+      <div class="small">Перекладено ${s.translated} / ${s.total}</div>
+      <div class="bar"><i style="width:${pct(s.translated, s.total)}%"></i></div>
+      <div class="small">Викладено ${s.published} / ${s.total}</div>
+      <div class="bar pub"><i style="width:${pct(s.published, s.total)}%"></i></div>
+      <div class="small">${orig ? `<a href="${esc(orig)}" target="_blank" rel="noopener">Оригінал</a>` : ""} ${site ? `· <a href="${esc(site)}" target="_blank" rel="noopener">Наш сайт</a>` : ""}</div>
+      <div class="acts">
+        <button data-act="detail" data-id="${esc(t.id)}">Деталі</button>
+        <button data-act="edit" data-id="${esc(t.id)}">Редагувати</button>
+        <button data-act="del" data-id="${esc(t.id)}">Видалити</button>
+      </div></article>`;
+  }).join("") || `<p class="small">Нічого не знайдено.</p>`;
+}
+$("#list").addEventListener("click", e => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const t = db.Titles.find(x => x.id === b.dataset.id); if (!t) return;
+  if (b.dataset.act === "detail") return openDetail(t.id);
+  if (b.dataset.act === "edit") return openForm(t);
+  if (b.dataset.act === "del" && confirm(`Видалити «${t.name}» разом з розділами?`)) {
+    chaptersOf(t.id).forEach(c => del("Chapters", c.id));
+    del("Titles", t.id); addLog(`Видалено «${t.name}»`);
+  }
+});
+$("#sort").onchange = render;
+$("#search").oninput = render;
+
+// ---- Title form --------------------------------------------------------------
+function openForm(t) {
+  editingId = t?.id ?? null;
+  const f = $("#formTitle"); f.reset();
+  $("#dlgTitleHead").textContent = t ? "Редагувати тайтл" : "Новий тайтл";
+  $("#saveTitle").textContent = t ? "Зберегти" : "Додати";
+  const derived = t && stats(t).hasCh;
+  if (t) { const s = stats(t); for (const [k, v] of Object.entries({ ...t, translated: s.translated, published: s.published })) if (f.elements[k]) f.elements[k].value = v; }
+  f.elements.translated.disabled = f.elements.published.disabled = !!derived;
+  $("#derivedNote").hidden = !derived;
+  $("#dlgTitle").showModal();
+}
+$("#btnAdd").onclick = () => openForm(null);
+$("#cancelTitle").onclick = () => $("#dlgTitle").close();
+$("#formTitle").addEventListener("submit", e => {
+  const d = Object.fromEntries(new FormData(e.target));
+  d.total = Math.max(0, +d.total || 0);
+  if ("translated" in d) { d.translated = Math.min(d.total, Math.max(0, +d.translated || 0)); d.published = Math.min(d.total, Math.max(0, +d.published || 0)); }
+  const old = editingId && db.Titles.find(x => x.id === editingId);
+  if (old) { put("Titles", { ...old, ...d }); addLog(`Змінено «${d.name}»`); }
+  else { put("Titles", { id: crypto.randomUUID(), translated: 0, published: 0, ...d }); addLog(`Додано «${d.name}»`); }
+});
+
+// ---- Details: codename + chapters -------------------------------------------
+function openDetail(id) { detailId = id; $("#chapErr").hidden = true; renderDetail(); $("#dlgDetail").showModal(); }
+function renderDetail() {
+  const t = db.Titles.find(x => x.id === detailId);
+  if (!t) return $("#dlgDetail").close();
+  const s = stats(t), ch = chaptersOf(t.id);
+  $("#dName").textContent = t.name;
+  $("#dMeta").innerHTML = `Кодова назва: <b>${esc(t.codename || "—")}</b>`;
+  $("#dProgress").innerHTML =
+    `<div class="small">Перекладено ${s.translated} / ${s.total}</div><div class="bar"><i style="width:${pct(s.translated, s.total)}%"></i></div>` +
+    `<div class="small">Викладено ${s.published} / ${s.total}</div><div class="bar pub"><i style="width:${pct(s.published, s.total)}%"></i></div>`;
+  const done = ch.reduce((n, c) => n + STAGES.filter(([k]) => c[k] === 2).length, 0);
+  $("#chapHead").textContent = ch.length ? `Розділи: ${ch.length} (завдань зроблено ${done} з ${ch.length * STAGES.length})` : "Розділи";
+  const box = $("#chapList"), scroll = box.scrollTop;
+  box.innerHTML = ch.length
+    ? `<table class="chtable"><thead><tr><th>Розділ</th>${STAGES.map(s => `<th>${s[1]}</th>`).join("")}<th></th></tr></thead><tbody>` +
+      ch.map(c => `<tr><td class="num">${esc(c.number)}</td>` +
+        STAGES.map(([k]) => `<td><button class="cell s${c[k]}" data-chap="${esc(c.id)}" data-k="${k}" title="${ICON_TITLE[c[k]]}">${ICON[c[k]]}</button></td>`).join("") +
+        `<td><button class="x" data-delchap="${esc(c.id)}" title="Видалити розділ">✕</button></td></tr>`).join("") +
+      `</tbody></table>`
+    : `<p class="small">Розділів ще немає.</p>`;
+  box.scrollTop = scroll;
+  const inp = $("#chapNum");
+  if (ch.length) {
+    const max = ch[ch.length - 1].number;
+    inp.min = max + 1; inp.value = max + 1;
+    $("#chapLabel").firstChild.textContent = `Номер розділу (> ${max}) `;
+  } else {
+    inp.min = 0; inp.value = 1;
+    $("#chapLabel").firstChild.textContent = "Початковий розділ ";
+  }
+}
+$("#btnAddChap").onclick = () => {
+  const ch = chaptersOf(detailId), err = $("#chapErr");
+  const n = Number($("#chapNum").value);
+  const max = ch.length ? ch[ch.length - 1].number : null;
+  if ($("#chapNum").value === "" || !isFinite(n) || n < 0) { err.textContent = "Вкажіть коректний номер."; err.hidden = false; return; }
+  if (max !== null && n <= max) { err.textContent = `Номер має бути більшим за ${max}.`; err.hidden = false; return; }
+  err.hidden = true;
+  const t = db.Titles.find(x => x.id === detailId);
+  put("Chapters", { id: crypto.randomUUID(), titleId: detailId, number: n, clean: 0, translate: 0, type: 0, beta: 0 });
+  addLog(`«${t.name}»: додано розділ ${n}`);
+  syncCounts(detailId);
+};
+$("#chapList").addEventListener("click", e => {
+  const t = db.Titles.find(x => x.id === detailId);
+  const cell = e.target.closest("button[data-chap]");
+  if (cell) {                                   // cycle: not started -> in progress -> done -> not started
+    const c = db.Chapters.find(x => x.id === cell.dataset.chap), k = cell.dataset.k;
+    const next = (c[k] + 1) % 3;
+    put("Chapters", { ...c, [k]: next });
+    addLog(`«${t.name}»: розділ ${c.number}, ${STAGES.find(s => s[0] === k)[1]} → ${ICON_TITLE[next]}`);
+    return syncCounts(detailId);
+  }
+  const b = e.target.closest("[data-delchap]"); if (!b) return;
+  const c = db.Chapters.find(x => x.id === b.dataset.delchap);
+  if (!confirm(`Видалити розділ ${c.number}?`)) return;
+  del("Chapters", c.id); addLog(`«${t.name}»: видалено розділ ${c.number}`);
+  syncCounts(detailId);
+});
+$("#dEdit").onclick = () => { $("#dlgDetail").close(); openForm(db.Titles.find(x => x.id === detailId)); };
+
+// ---- Log & tasks ---------------------------------------------------------------
+document.querySelectorAll("dialog .close").forEach(b => b.onclick = () => b.closest("dialog").close());
+$("#btnLog").onclick = () => {
+  $("#logList").innerHTML = [...db.Log].sort((a, b) => String(b.t).localeCompare(String(a.t))).slice(0, 100)
+    .map(l => `<li><span class="small">${new Date(l.t).toLocaleString("uk-UA")}</span> ${esc(l.text)}</li>`).join("") || "<li>Порожньо</li>";
+  $("#dlgLog").showModal();
+};
+function renderTasks() {
+  $("#taskList").innerHTML = [...db.Tasks].sort((a, b) => String(b.t).localeCompare(String(a.t)))
+    .map(t => `<li class="${t.done ? "done" : ""}"><label><input type="checkbox" data-id="${esc(t.id)}" ${t.done ? "checked" : ""}> ${esc(t.text)}</label> <span class="small">${new Date(t.t).toLocaleDateString("uk-UA")}</span></li>`).join("") || "<li>Порожньо</li>";
+}
+$("#btnTasks").onclick = () => { renderTasks(); $("#dlgTasks").showModal(); };
+$("#addTask").onclick = () => {
+  const v = $("#taskText").value.trim(); if (!v) return;
+  put("Tasks", { id: crypto.randomUUID(), text: v, done: false, t: new Date().toISOString() });
+  $("#taskText").value = ""; renderTasks();
+};
+$("#taskList").addEventListener("change", e => {
+  const t = db.Tasks.find(x => x.id === e.target.dataset.id); if (!t) return;
+  put("Tasks", { ...t, done: e.target.checked }); renderTasks();
+});
+
+// ---- Auth & startup ---------------------------------------------------------------
+function showApp(on) { $("#login").hidden = on; $("#app").hidden = !on; $("#nav").hidden = !on; }
+function logout() { pw = ""; sessionStorage.removeItem("pt_pw"); lastHash = ""; db = { Titles: [], Chapters: [], Tasks: [], Log: [] }; showApp(false); }
+async function tryLogin() {
+  const err = $("#loginErr"); err.hidden = true;
+  if (!API_URL || API_URL.startsWith("PASTE")) { err.textContent = "Вкажіть API_URL у config.js"; err.hidden = false; return; }
+  pw = $("#pw").value;
+  try {
+    const d = await api({ action: "read" });
+    sessionStorage.setItem("pt_pw", pw); $("#pw").value = "";
+    lastHash = JSON.stringify(d); db = normalize(d); showApp(true); render(); setSync("ok");
+  } catch (e) {
+    err.textContent = e.message === "auth" ? "Невірний пароль" : "Не вдалося підключитися до таблиці";
+    err.hidden = false; pw = "";
+  }
+}
+$("#btnLogin").onclick = tryLogin;
+$("#pw").addEventListener("keydown", e => e.key === "Enter" && tryLogin());
+$("#btnLogout").onclick = logout;
+setInterval(() => { if (pw && !document.hidden) refresh(); }, POLL_MS);
+document.addEventListener("visibilitychange", () => { if (pw && !document.hidden) refresh(); });
+if (pw) { showApp(true); refresh(true); }
