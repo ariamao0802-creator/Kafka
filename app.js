@@ -69,24 +69,24 @@ const addLog = text => put("Log", { id: crypto.randomUUID(), t: new Date().toISO
 
 // ---- Derived data --------------------------------------------------------
 const chaptersOf = id => db.Chapters.filter(c => c.titleId === id).sort((a, b) => a.number - b.number);
-function stats(t) {
+// Chapter progress as chapter NUMBERS: highest chapter with Бета done / with all four stages done.
+function bench(t) {
   const ch = chaptersOf(t.id);
-  if (!ch.length) return { total: t.total, translated: t.translated, published: t.published, hasCh: false };
-  // The counters show a chapter NUMBER: the highest chapter whose stages are complete.
   const upTo = pred => ch.filter(pred).reduce((m, c) => Math.max(m, c.number), 0);
+  return { ch, tr: upTo(c => c.beta === 2), pub: upTo(c => STAGES.every(([k]) => c[k] === 2)) };
+}
+// The number typed in the title profile is a baseline; chapter progress can raise it above that.
+function stats(t) {
+  const b = bench(t);
+  if (!b.ch.length) return { total: t.total, translated: t.translated, published: t.published, hasCh: false };
   return {
-    total: Math.max(t.total, ch[ch.length - 1].number),
-    translated: upTo(c => c.beta === 2),                                  // counts only once Бета is done
-    published: upTo(c => STAGES.every(([k]) => c[k] === 2)),              // all four stages done
+    total: Math.max(t.total, b.ch[b.ch.length - 1].number),
+    translated: Math.max(t.translated, b.tr),
+    published: Math.max(t.published, b.pub),
     hasCh: true
   };
 }
-function syncCounts(titleId) {
-  const t = db.Titles.find(x => x.id === titleId); if (!t) return;
-  const s = stats(t);
-  if (s.total !== t.total || s.translated !== t.translated || s.published !== t.published)
-    put("Titles", { ...t, total: s.total, translated: s.translated, published: s.published });
-}
+function syncCounts() {}   // counters are computed on the fly; the profile numbers are left as typed
 
 // ---- Main list (codename is intentionally NOT shown here) -----------------
 function render() {
@@ -140,10 +140,12 @@ function openForm(t) {
   const f = $("#formTitle"); f.reset();
   $("#dlgTitleHead").textContent = t ? "Редагувати тайтл" : "Новий тайтл";
   $("#saveTitle").textContent = t ? "Зберегти" : "Додати";
-  const derived = t && stats(t).hasCh;
+  const b = t && bench(t), hasCh = !!(b && b.ch.length);
   if (t) { const s = stats(t); for (const [k, v] of Object.entries({ ...t, translated: s.translated, published: s.published })) if (f.elements[k]) f.elements[k].value = v; }
-  f.elements.translated.disabled = f.elements.published.disabled = !!derived;
-  $("#derivedNote").hidden = !derived;
+  f.elements.translated.min = hasCh ? b.tr : 0;       // can't go below what the chapters already show
+  f.elements.published.min = hasCh ? b.pub : 0;
+  $("#derivedNote").textContent = hasCh ? `Не менше за останній готовий розділ (перекладено: ${b.tr}, викладено: ${b.pub}). Щоб зменшити — зніміть позначки в розділах.` : "";
+  $("#derivedNote").hidden = !hasCh;
   $("#dlgTitle").showModal();
 }
 $("#btnAdd").onclick = () => openForm(null);
@@ -153,6 +155,11 @@ $("#formTitle").addEventListener("submit", e => {
   d.total = Math.max(0, +d.total || 0);
   if ("translated" in d) { d.translated = Math.min(d.total, Math.max(0, +d.translated || 0)); d.published = Math.min(d.total, Math.max(0, +d.published || 0)); }
   const old = editingId && db.Titles.find(x => x.id === editingId);
+  if (old && stats(old).hasCh) {                    // unchanged shown values are not saved as a new baseline
+    const so = stats(old);
+    if (d.translated === so.translated) d.translated = old.translated;
+    if (d.published === so.published) d.published = old.published;
+  }
   if (old) { put("Titles", { ...old, ...d }); addLog(`Змінено «${d.name}»`); }
   else { put("Titles", { id: crypto.randomUUID(), translated: 0, published: 0, ...d }); addLog(`Додано «${d.name}»`); }
 });
