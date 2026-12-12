@@ -38,3 +38,12 @@ li.done{text-decoration:line-through;opacity:.6}
 .chapters li{display:flex;gap:.5rem;align-items:center;justify-content:space-between}
 .addchap{display:flex;gap:.5rem;align-items:end;flex-wrap:wrap}
 .addchap label{flex:1;min-width:160px}
+#dlgDetail{width:min(640px,94vw)}
+#chapList{max-height:45vh;overflow:auto}
+.chtable{width:100%;border-collapse:separate;border-spacing:4px}
+.chtable th{font-size:.8rem;opacity:.75;font-weight:600;padding:.3rem}
+.chtable td.num{text-align:center;font-weight:700;opacity:.85}
+.chtable .cell{width:100%;min-height:2rem;border-radius:10px;border:1px dashed var(--line);background:transparent;padding:.3rem;cursor:pointer}
+.chtable .cell.s1{border:1px solid #c9a93a;background:#c9a93a33}
+.chtable .cell.s2{border:1px solid var(--accent2);background:var(--accent2);color:#1f2316;font-weight:700}
+.chtable .x{padding:.2rem .5rem;opacity:.6}
