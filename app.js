@@ -1,7 +1,10 @@
 // Progress Tracker front-end. Data lives in Google Sheets via apps-script/Code.gs.
 const API_URL = window.TRACKER_CONFIG.API_URL;
 const POLL_MS = 30000;
-const CH_STATUS = ["Не перекладено", "Перекладено", "Викладено"];
+const STAGES = [["clean", "Клін"], ["translate", "Переклад"], ["type", "Тайп"], ["beta", "Бета"]];
+const ICON = ["–", "🕒", "✓"];
+const ICON_TITLE = ["Не розпочато", "В процесі", "Готово"];
+const stage = v => [0, 1, 2].includes(Number(v)) ? Number(v) : 0;
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -24,7 +27,7 @@ function normalize(d) {
   const n = v => Number(v) || 0;
   return {
     Titles: (d.Titles || []).map(t => ({ ...t, total: n(t.total), translated: n(t.translated), published: n(t.published) })),
-    Chapters: (d.Chapters || []).map(c => ({ ...c, number: Number(c.number), status: CH_STATUS.includes(c.status) ? c.status : CH_STATUS[0] })),
+    Chapters: (d.Chapters || []).map(c => ({ ...c, number: Number(c.number), clean: stage(c.clean), translate: stage(c.translate), type: stage(c.type), beta: stage(c.beta) })),
     Tasks: (d.Tasks || []).map(t => ({ ...t, done: t.done === true || t.done === "TRUE" })),
     Log: d.Log || []
   };
@@ -70,8 +73,8 @@ function stats(t) {
   if (!ch.length) return { total: t.total, translated: t.translated, published: t.published, hasCh: false };
   return {
     total: Math.max(t.total, ch.length),
-    translated: ch.filter(c => c.status !== CH_STATUS[0]).length,
-    published: ch.filter(c => c.status === CH_STATUS[2]).length,
+    translated: ch.filter(c => c.translate === 2).length,                       // translation stage done
+    published: ch.filter(c => STAGES.every(([k]) => c[k] === 2)).length,        // every stage done
     hasCh: true
   };
 }
@@ -162,9 +165,17 @@ function renderDetail() {
   $("#dProgress").innerHTML =
     `<div class="small">Перекладено ${s.translated} / ${s.total}</div><div class="bar"><i style="width:${pct(s.translated, s.total)}%"></i></div>` +
     `<div class="small">Викладено ${s.published} / ${s.total}</div><div class="bar pub"><i style="width:${pct(s.published, s.total)}%"></i></div>`;
-  $("#chapList").innerHTML = ch.map(c => `<li><span>Розділ ${esc(c.number)}</span>
-    <span><select data-chap="${esc(c.id)}">${CH_STATUS.map(x => `<option ${x === c.status ? "selected" : ""}>${x}</option>`).join("")}</select>
-    <button data-delchap="${esc(c.id)}" title="Видалити">✕</button></span></li>`).join("") || `<li class="small">Розділів ще немає.</li>`;
+  const done = ch.reduce((n, c) => n + STAGES.filter(([k]) => c[k] === 2).length, 0);
+  $("#chapHead").textContent = ch.length ? `Розділи: ${ch.length} (завдань зроблено ${done} з ${ch.length * STAGES.length})` : "Розділи";
+  const box = $("#chapList"), scroll = box.scrollTop;
+  box.innerHTML = ch.length
+    ? `<table class="chtable"><thead><tr><th>Розділ</th>${STAGES.map(s => `<th>${s[1]}</th>`).join("")}<th></th></tr></thead><tbody>` +
+      ch.map(c => `<tr><td class="num">${esc(c.number)}</td>` +
+        STAGES.map(([k]) => `<td><button class="cell s${c[k]}" data-chap="${esc(c.id)}" data-k="${k}" title="${ICON_TITLE[c[k]]}">${ICON[c[k]]}</button></td>`).join("") +
+        `<td><button class="x" data-delchap="${esc(c.id)}" title="Видалити розділ">✕</button></td></tr>`).join("") +
+      `</tbody></table>`
+    : `<p class="small">Розділів ще немає.</p>`;
+  box.scrollTop = scroll;
   const inp = $("#chapNum");
   if (ch.length) {
     const max = ch[ch.length - 1].number;
@@ -183,20 +194,22 @@ $("#btnAddChap").onclick = () => {
   if (max !== null && n <= max) { err.textContent = `Номер має бути більшим за ${max}.`; err.hidden = false; return; }
   err.hidden = true;
   const t = db.Titles.find(x => x.id === detailId);
-  put("Chapters", { id: crypto.randomUUID(), titleId: detailId, number: n, status: CH_STATUS[0] });
+  put("Chapters", { id: crypto.randomUUID(), titleId: detailId, number: n, clean: 0, translate: 0, type: 0, beta: 0 });
   addLog(`«${t.name}»: додано розділ ${n}`);
   syncCounts(detailId);
 };
-$("#chapList").addEventListener("change", e => {
-  const id = e.target.dataset.chap; if (!id) return;
-  const c = db.Chapters.find(x => x.id === id), t = db.Titles.find(x => x.id === detailId);
-  put("Chapters", { ...c, status: e.target.value });
-  addLog(`«${t.name}»: розділ ${c.number} → ${e.target.value}`);
-  syncCounts(detailId);
-});
 $("#chapList").addEventListener("click", e => {
+  const t = db.Titles.find(x => x.id === detailId);
+  const cell = e.target.closest("button[data-chap]");
+  if (cell) {                                   // cycle: not started -> in progress -> done -> not started
+    const c = db.Chapters.find(x => x.id === cell.dataset.chap), k = cell.dataset.k;
+    const next = (c[k] + 1) % 3;
+    put("Chapters", { ...c, [k]: next });
+    addLog(`«${t.name}»: розділ ${c.number}, ${STAGES.find(s => s[0] === k)[1]} → ${ICON_TITLE[next]}`);
+    return syncCounts(detailId);
+  }
   const b = e.target.closest("[data-delchap]"); if (!b) return;
-  const c = db.Chapters.find(x => x.id === b.dataset.delchap), t = db.Titles.find(x => x.id === detailId);
+  const c = db.Chapters.find(x => x.id === b.dataset.delchap);
   if (!confirm(`Видалити розділ ${c.number}?`)) return;
   del("Chapters", c.id); addLog(`«${t.name}»: видалено розділ ${c.number}`);
   syncCounts(detailId);
