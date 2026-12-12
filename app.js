@@ -127,7 +127,7 @@ $("#list").addEventListener("click", e => {
   if (b.dataset.act === "detail") return openDetail(t.id);
   if (b.dataset.act === "edit") return openForm(t);
   if (b.dataset.act === "del" && confirm(`Видалити «${t.name}» разом з розділами?`)) {
-    chaptersOf(t.id).forEach(c => del("Chapters", c.id));
+    chaptersOf(t.id).forEach(c => { dropTasks(c.id); del("Chapters", c.id); });
     del("Titles", t.id); addLog(`Видалено «${t.name}»`);
   }
 });
@@ -163,6 +163,17 @@ $("#formTitle").addEventListener("submit", e => {
   if (old) { put("Titles", { ...old, ...d }); addLog(`Змінено «${d.name}»`); }
   else { put("Titles", { id: crypto.randomUUID(), translated: 0, published: 0, ...d }); addLog(`Додано «${d.name}»`); }
 });
+
+// ---- Chapter stages <-> tasks journal -------------------------------------------
+// A stage set to "in progress" becomes a task; "done" ticks it; "not started" removes it.
+function syncTask(t, c, k, state) {
+  const id = `ch:${c.id}:${k}`, old = db.Tasks.find(x => x.id === id);
+  if (state === 0) { if (old) del("Tasks", id); return; }
+  put("Tasks", { id, text: `«${t.name}» — розділ ${c.number}: ${STAGES.find(x => x[0] === k)[1]}`, done: state === 2, t: old ? old.t : new Date().toISOString() });
+}
+function dropTasks(chapterId) {
+  db.Tasks.filter(x => String(x.id).startsWith(`ch:${chapterId}:`)).forEach(x => del("Tasks", x.id));
+}
 
 // ---- Details: codename + chapters -------------------------------------------
 function openDetail(id) { detailId = id; $("#chapErr").hidden = true; renderDetail(); $("#dlgDetail").showModal(); }
@@ -215,13 +226,14 @@ $("#chapList").addEventListener("click", e => {
     const c = db.Chapters.find(x => x.id === cell.dataset.chap), k = cell.dataset.k;
     const next = (c[k] + 1) % 3;
     put("Chapters", { ...c, [k]: next });
+    syncTask(t, c, k, next);
     addLog(`«${t.name}»: розділ ${c.number}, ${STAGES.find(s => s[0] === k)[1]} → ${ICON_TITLE[next]}`);
     return syncCounts(detailId);
   }
   const b = e.target.closest("[data-delchap]"); if (!b) return;
   const c = db.Chapters.find(x => x.id === b.dataset.delchap);
   if (!confirm(`Видалити розділ ${c.number}?`)) return;
-  del("Chapters", c.id); addLog(`«${t.name}»: видалено розділ ${c.number}`);
+  dropTasks(c.id); del("Chapters", c.id); addLog(`«${t.name}»: видалено розділ ${c.number}`);
   syncCounts(detailId);
 });
 $("#dEdit").onclick = () => { $("#dlgDetail").close(); openForm(db.Titles.find(x => x.id === detailId)); };
