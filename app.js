@@ -28,12 +28,17 @@ function normalize(d) {
   return {
     Titles: (d.Titles || []).map(t => ({ ...t, total: n(t.total), translated: n(t.translated), published: n(t.published) })),
     Chapters: (d.Chapters || []).filter((c, i, a) => a.findIndex(x => x.id === c.id) === i).map(c => ({ ...c, number: Number(c.number), clean: stage(c.clean), translate: stage(c.translate), type: stage(c.type), beta: stage(c.beta) })),
-    Tasks: (d.Tasks || []).map(t => ({ ...t, done: t.done === true || t.done === "TRUE" })),
+    Tasks: (d.Tasks || []).map(t => ({ ...t, done: t.done === true || String(t.done).toUpperCase() === "TRUE" })),
     Log: d.Log || []
   };
 }
 function setSync(state) { const s = $("#sync"); s.className = "small " + state; }
-function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; setTimeout(() => t.hidden = true, 4000); }
+function toast(msg) {   // shown in the browser's top layer so it stays visible above open dialogs
+  const t = $("#toast"); t.textContent = msg; t.hidden = false;
+  try { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); } catch {}
+  clearTimeout(toast.h);
+  toast.h = setTimeout(() => { try { t.hidePopover(); } catch {} t.hidden = true; }, 10000);
+}
 
 async function refresh(force) {
   if (pending && !force) return;
@@ -41,7 +46,7 @@ async function refresh(force) {
     setSync("busy");
     const d = await api({ action: "read" });
     const h = JSON.stringify(d);
-    if (h !== lastHash) { lastHash = h; db = normalize(d); render(); if ($("#dlgDetail").open) renderDetail(); }
+    if (h !== lastHash) { lastHash = h; db = normalize(d); render(); if ($("#dlgDetail").open) renderDetail(); if ($("#dlgTasks").open) renderTasks(); }
     setSync("ok");
   } catch (e) {
     if (e.message === "auth") logout(); else setSync("err");

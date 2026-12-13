@@ -48,3 +48,4 @@ li.done{text-decoration:line-through;opacity:.6}
 .chtable .cell.s1{border:1px solid #c9a93a;background:#c9a93a33}
 .chtable .cell.s2{border:1px solid var(--accent2);background:var(--accent2);color:#1f2316;font-weight:700}
 .chtable .x{padding:.2rem .5rem;opacity:.6}
+#toast{top:auto;right:auto;margin:0;border:0;width:max-content;max-width:90vw;color:#fff}
