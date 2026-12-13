@@ -1,2 +1,2 @@
 // Paste the Web app URL from your Apps Script deployment here.
-window.TRACKER_CONFIG = { API_URL: "https://script.google.com/macros/s/AKfycbwpAFksrCzN68uqLWHbDbwjpQqHt7zlleyHWZRxMdkj98pyMMJUO4EW5195Js8ZnG6E/exec" };
+window.TRACKER_CONFIG = { API_URL: "https://script.googleusercontent.com/macros/echo?user_content_key=AYwcFuoQD_L4SihraESDrVEYzdpePAVS2sdwG4bIyoLWHB2aPW30LrLcG2pKK87t0knwatE2_KyDgyAAPe51c3EbDSD5myV9Y3spfR99HJQvOrAfnJI4esnaHMvy81twUfVBghun_jOmk06vGETMDuW6kC10gb1xS0iuIXuscD6jXZ3S4wm5tdkjukw6tHQfIesh4PyZKWYKH0fjKVMPgXBTKIC-woMbKkfHwlAk7TlhPrYyPCwJrb3Jfnh4wdOG9sHxvdrZm8x_Lp--foXV0UE6ZeIgxC6G1g&lib=MN9gbIZA_kp_aLylml0bJNmCRMPvxsUvo" };
