@@ -1,6 +1,15 @@
 [hidden]{display:none !important}
-:root{--bg:#f1f3e2;--card:#fbfcf4;--ink:#2d3320;--accent:#6b7c2f;--accent2:#a3b44f;--line:#d8dcc0;--err:#b3382c}
-@media(prefers-color-scheme:dark){:root{--bg:#1f2316;--card:#2a301d;--ink:#e8ecd4;--accent:#a3b44f;--accent2:#6b7c2f;--line:#3b4328}}
+:root{
+  /* palette */
+  --cream:#FBEBDA;--pink:#F8BED7;--mauve:#C092AD;--brown:#92745B;
+  /* roles (light) */
+  --bg:var(--cream);--card:color-mix(in srgb,#fff 55%,var(--cream));--ink:#3d2e23;
+  --line:color-mix(in srgb,var(--brown) 30%,var(--cream));--link:#6f5440;
+  --bar1:var(--mauve);--bar2:var(--brown);--err:#b3382c;
+}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;
+  --bg:#2b211b;--card:#372b23;--ink:var(--cream);--line:#54433a;--link:var(--pink);--bar2:var(--pink)}}
+input[type=checkbox]{accent-color:var(--mauve)}
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--ink)}
 header{display:flex;flex-wrap:wrap;gap:1rem;align-items:center;justify-content:space-between;padding:1rem 1.5rem;border-bottom:1px solid var(--line)}
@@ -9,7 +18,7 @@ main{max-width:900px;margin:1.5rem auto;padding:0 1rem}
 nav{display:flex;gap:.5rem;flex-wrap:wrap}
 button,.btn,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.5rem .8rem}
 button,.btn{cursor:pointer}
-button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+button.primary{background:var(--pink);color:#3d2e23;border-color:var(--mauve)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1.5rem;display:grid;gap:.8rem;max-width:380px;margin:3rem auto}
 .err{color:var(--err);margin:0}
 .toolbar{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem}
@@ -20,11 +29,11 @@ button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
 .tags{display:flex;gap:.4rem;flex-wrap:wrap;font-size:.8rem;margin-bottom:.6rem}
 .tag{padding:.1rem .5rem;border:1px solid var(--line);border-radius:99px}
 .bar{height:10px;background:var(--line);border-radius:99px;overflow:hidden;margin:.2rem 0 .5rem}
-.bar>i{display:block;height:100%;background:var(--accent2)}
-.bar.pub>i{background:var(--accent)}
+.bar>i{display:block;height:100%;background:var(--bar1)}
+.bar.pub>i{background:var(--bar2)}
 .small{font-size:.8rem;opacity:.8}
 .item .acts{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.5rem}
-.item a{color:var(--accent)}
+.item a{color:var(--link)}
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);width:min(520px,92vw)}
 dialog::backdrop{background:#0006}
 dialog label{display:grid;gap:.2rem;margin:.5rem 0;font-size:.9rem}
@@ -34,7 +43,7 @@ dialog label{display:grid;gap:.2rem;margin:.5rem 0;font-size:.9rem}
 ul{padding-left:1.1rem}
 li.done{text-decoration:line-through;opacity:.6}
 #toast{position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);background:var(--err);color:#fff;padding:.6rem 1rem;border-radius:8px;z-index:99}
-#sync{color:var(--accent2)} #sync.err{color:var(--err)} #sync.busy{color:#d9a400}
+#sync{color:var(--mauve)} #sync.err{color:var(--err)} #sync.busy{color:#d9a400}
 .chapters{list-style:none;padding:0;display:grid;gap:.4rem;max-height:40vh;overflow:auto}
 .chapters li{display:flex;gap:.5rem;align-items:center;justify-content:space-between}
 .addchap{display:flex;gap:.5rem;align-items:end;flex-wrap:wrap}
@@ -45,8 +54,8 @@ li.done{text-decoration:line-through;opacity:.6}
 .chtable th{font-size:.8rem;opacity:.75;font-weight:600;padding:.3rem}
 .chtable td.num{text-align:center;font-weight:700;opacity:.85}
 .chtable .cell{width:100%;min-height:2rem;border-radius:10px;border:1px dashed var(--line);background:transparent;padding:.3rem;cursor:pointer}
-.chtable .cell.s1{border:1px solid #c9a93a;background:#c9a93a33}
-.chtable .cell.s2{border:1px solid var(--accent2);background:var(--accent2);color:#1f2316;font-weight:700}
+.chtable .cell.s1{border:1px solid var(--pink);background:color-mix(in srgb,var(--pink) 45%,transparent)}
+.chtable .cell.s2{border:1px solid var(--mauve);background:var(--mauve);color:#3d2e23;font-weight:700}
 .chtable .x{padding:.2rem .5rem;opacity:.6}
 #toast{top:auto;right:auto;margin:0;border:0;width:max-content;max-width:90vw;color:#fff}
 dialog{overflow-x:hidden}
