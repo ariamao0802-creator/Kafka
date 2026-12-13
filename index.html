@@ -17,6 +17,8 @@
   </nav>
 </header>
 
+<div id="banner" class="banner" hidden>⚠ Скрипт Google Sheets застарілий — зміни можуть не зберігатися. Вставте новий Code.gs в Apps Script і розгорніть нову версію (Deploy → Manage deployments → Edit → New version).</div>
+
 <main>
   <section id="login" class="card">
     <h2>Доступ лише для команди</h2>
@@ -82,7 +84,8 @@
   <p id="chapErr" class="err" hidden></p>
   <div class="actions">
     <button id="dEdit">Редагувати</button>
-    <button class="close">Закрити</button>
+    <button id="dClose">Закрити</button>
+    <button id="dSave" class="primary" disabled>Збережено ✓</button>
   </div>
 </dialog>
 

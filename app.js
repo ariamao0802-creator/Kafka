@@ -33,11 +33,12 @@ function normalize(d) {
   };
 }
 function setSync(state) { const s = $("#sync"); s.className = "small " + state; }
-function toast(msg) {   // shown in the browser's top layer so it stays visible above open dialogs
+function toast(msg, ok) {   // top layer, so it stays visible above open dialogs
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
+  t.style.background = ok ? "var(--accent2)" : "var(--err)"; t.style.color = ok ? "#1f2316" : "#fff";
   try { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); } catch {}
   clearTimeout(toast.h);
-  toast.h = setTimeout(() => { try { t.hidePopover(); } catch {} t.hidden = true; }, 10000);
+  toast.h = setTimeout(() => { try { t.hidePopover(); } catch {} t.hidden = true; }, ok ? 3000 : 10000);
 }
 
 async function refresh(force) {
@@ -45,20 +46,23 @@ async function refresh(force) {
   try {
     setSync("busy");
     const d = await api({ action: "read" });
+    checkSchema(d);
     const h = JSON.stringify(d);
-    if (h !== lastHash) { lastHash = h; db = normalize(d); render(); if ($("#dlgDetail").open) renderDetail(); if ($("#dlgTasks").open) renderTasks(); }
+    if (force || h !== lastHash) { lastHash = h; db = normalize(d); render(); if ($("#dlgDetail").open) renderDetail(); if ($("#dlgTasks").open) renderTasks(); }
     setSync("ok");
   } catch (e) {
     if (e.message === "auth") logout(); else setSync("err");
   }
 }
-let queue = Promise.resolve();
+let queue = Promise.resolve(), failures = 0;
 function write(op) {            // one request at a time, in click order
   pending++; setSync("busy");
-  queue = queue.then(() => api(op)).catch(e => toast("Не вдалося зберегти: " + e.message))
+  queue = queue.then(() => api(op)).catch(e => { failures++; toast("Не вдалося зберегти: " + e.message); })
     .then(() => { pending--; if (!pending) refresh(true); });
   return queue;
 }
+// Warns when the deployed Google script is older than this site expects.
+function checkSchema(d) { $("#banner").hidden = !!(d._schema && d._schema.Chapters && d._schema.Chapters.includes("beta")); }
 function put(sheet, row) {
   const arr = db[sheet], i = arr.findIndex(x => x.id === row.id);
   i < 0 ? arr.push(row) : arr[i] = row;
@@ -77,21 +81,15 @@ const chaptersOf = id => db.Chapters.filter(c => c.titleId === id).sort((a, b) =
 // Chapter progress as chapter NUMBERS: highest chapter with Бета done / with all four stages done.
 function bench(t) {
   const ch = chaptersOf(t.id);
-  const upTo = pred => ch.filter(pred).reduce((m, c) => Math.max(m, c.number), 0);
-  return { ch, tr: upTo(c => c.beta === 2), pub: upTo(c => STAGES.every(([k]) => c[k] === 2)) };
+  return { ch, tr: ch.filter(c => c.beta === 2).reduce((m, c) => Math.max(m, c.number), 0) };
 }
-// The number typed in the title profile is a baseline; chapter progress can raise it above that.
+// "Перекладено" = highest chapter with Бета done (the number typed in the profile is a baseline).
+// "Викладено" is only the number typed in the profile.
 function stats(t) {
   const b = bench(t);
   if (!b.ch.length) return { total: t.total, translated: t.translated, published: t.published, hasCh: false };
-  return {
-    total: Math.max(t.total, b.ch[b.ch.length - 1].number),
-    translated: Math.max(t.translated, b.tr),
-    published: Math.max(t.published, b.pub),
-    hasCh: true
-  };
+  return { total: Math.max(t.total, b.ch[b.ch.length - 1].number), translated: Math.max(t.translated, b.tr), published: t.published, hasCh: true };
 }
-function syncCounts() {}   // counters are computed on the fly; the profile numbers are left as typed
 
 // ---- Main list (codename is intentionally NOT shown here) -----------------
 function render() {
@@ -148,8 +146,7 @@ function openForm(t) {
   const b = t && bench(t), hasCh = !!(b && b.ch.length);
   if (t) { const s = stats(t); for (const [k, v] of Object.entries({ ...t, translated: s.translated, published: s.published })) if (f.elements[k]) f.elements[k].value = v; }
   f.elements.translated.min = hasCh ? b.tr : 0;       // can't go below what the chapters already show
-  f.elements.published.min = hasCh ? b.pub : 0;
-  $("#derivedNote").textContent = hasCh ? `Не менше за останній готовий розділ (перекладено: ${b.tr}, викладено: ${b.pub}). Щоб зменшити — зніміть позначки в розділах.` : "";
+  $("#derivedNote").textContent = hasCh ? `Перекладено не менше за останній розділ із готовою Бетою (${b.tr}). Щоб зменшити — зніміть позначку в розділах.` : "";
   $("#derivedNote").hidden = !hasCh;
   $("#dlgTitle").showModal();
 }
@@ -180,12 +177,22 @@ function dropTasks(chapterId) {
   db.Tasks.filter(x => String(x.id).startsWith(`ch:${chapterId}:`)).forEach(x => del("Tasks", x.id));
 }
 
-// ---- Details: codename + chapters -------------------------------------------
-function openDetail(id) { detailId = id; $("#chapErr").hidden = true; renderDetail(); $("#dlgDetail").showModal(); }
+// ---- Details: codename + chapters. Edits are drafted and written by the "Зберегти" button ----
+let draft = [], dirty = false;
+const draftSorted = () => [...draft].sort((a, b) => a.number - b.number);
+function setDirty(v) { dirty = v; $("#dSave").disabled = !v; $("#dSave").textContent = v ? "Зберегти зміни" : "Збережено ✓"; }
+function openDetail(id) {
+  detailId = id; draft = chaptersOf(id).map(c => ({ ...c })); setDirty(false);
+  $("#chapErr").hidden = true; renderDetail(); $("#dlgDetail").showModal();
+}
+function closeDetail() {
+  if (dirty && !confirm("Є незбережені зміни. Закрити без збереження?")) return false;
+  dirty = false; $("#dlgDetail").close(); return true;
+}
 function renderDetail() {
   const t = db.Titles.find(x => x.id === detailId);
-  if (!t) return $("#dlgDetail").close();
-  const s = stats(t), ch = chaptersOf(t.id);
+  if (!t) { dirty = false; return $("#dlgDetail").close(); }
+  const s = stats(t), ch = draftSorted();
   $("#dName").textContent = t.name;
   $("#dMeta").innerHTML = `Кодова назва: <b>${esc(t.codename || "—")}</b>`;
   $("#dProgress").innerHTML =
@@ -213,35 +220,51 @@ function renderDetail() {
   }
 }
 $("#btnAddChap").onclick = () => {
-  const ch = chaptersOf(detailId), err = $("#chapErr");
+  const ch = draftSorted(), err = $("#chapErr");
   const n = Number($("#chapNum").value);
   const max = ch.length ? ch[ch.length - 1].number : null;
   if ($("#chapNum").value === "" || !isFinite(n) || n < 0) { err.textContent = "Вкажіть коректний номер."; err.hidden = false; return; }
   if (max !== null && n <= max) { err.textContent = `Номер має бути більшим за ${max}.`; err.hidden = false; return; }
   err.hidden = true;
-  const t = db.Titles.find(x => x.id === detailId);
-  put("Chapters", { id: crypto.randomUUID(), titleId: detailId, number: n, clean: 0, translate: 0, type: 0, beta: 0 });
-  addLog(`«${t.name}»: додано розділ ${n}`);
-  syncCounts(detailId);
+  draft.push({ id: crypto.randomUUID(), titleId: detailId, number: n, clean: 0, translate: 0, type: 0, beta: 0 });
+  setDirty(true); renderDetail();
 };
 $("#chapList").addEventListener("click", e => {
-  const t = db.Titles.find(x => x.id === detailId);
   const cell = e.target.closest("button[data-chap]");
   if (cell) {                                   // cycle: not started -> in progress -> done -> not started
-    const c = db.Chapters.find(x => x.id === cell.dataset.chap), k = cell.dataset.k;
-    const next = (c[k] + 1) % 3;
-    put("Chapters", { ...c, [k]: next });
-    syncTask(t, c, k, next);
-    addLog(`«${t.name}»: розділ ${c.number}, ${STAGES.find(s => s[0] === k)[1]} → ${ICON_TITLE[next]}`);
-    return syncCounts(detailId);
+    const c = draft.find(x => x.id === cell.dataset.chap), k = cell.dataset.k;
+    c[k] = (c[k] + 1) % 3;
+    setDirty(true); return renderDetail();
   }
   const b = e.target.closest("[data-delchap]"); if (!b) return;
-  const c = db.Chapters.find(x => x.id === b.dataset.delchap);
+  const c = draft.find(x => x.id === b.dataset.delchap);
   if (!confirm(`Видалити розділ ${c.number}?`)) return;
-  dropTasks(c.id); del("Chapters", c.id); addLog(`«${t.name}»: видалено розділ ${c.number}`);
-  syncCounts(detailId);
+  draft = draft.filter(x => x !== c); setDirty(true); renderDetail();
 });
-$("#dEdit").onclick = () => { $("#dlgDetail").close(); openForm(db.Titles.find(x => x.id === detailId)); };
+$("#dSave").onclick = () => {
+  const t = db.Titles.find(x => x.id === detailId); if (!t) return;
+  const saved = chaptersOf(t.id), before = failures;
+  for (const o of saved) if (!draft.some(c => c.id === o.id)) {
+    dropTasks(o.id); del("Chapters", o.id); addLog(`«${t.name}»: видалено розділ ${o.number}`);
+  }
+  for (const c of draft) {
+    const o = saved.find(x => x.id === c.id);
+    if (o && !STAGES.some(([k]) => o[k] !== c[k])) continue;      // unchanged
+    put("Chapters", { ...c });
+    if (!o) addLog(`«${t.name}»: додано розділ ${c.number}`);
+    for (const [k, label] of STAGES) {
+      const prev = o ? o[k] : 0;
+      if (prev === c[k]) continue;
+      syncTask(t, c, k, c[k]);
+      addLog(`«${t.name}»: розділ ${c.number}, ${label} → ${ICON_TITLE[c[k]]}`);
+    }
+  }
+  setDirty(false);
+  queue.then(() => { if (failures === before) toast("Збережено у таблицю ✓", true); });
+};
+$("#dClose").onclick = closeDetail;
+$("#dlgDetail").addEventListener("cancel", e => { if (dirty && !confirm("Є незбережені зміни. Закрити без збереження?")) e.preventDefault(); else dirty = false; });
+$("#dEdit").onclick = () => { if (closeDetail()) openForm(db.Titles.find(x => x.id === detailId)); };
 
 // ---- Log & tasks ---------------------------------------------------------------
 document.querySelectorAll("dialog .close").forEach(b => b.onclick = () => b.closest("dialog").close());
@@ -274,6 +297,7 @@ async function tryLogin() {
   pw = $("#pw").value;
   try {
     const d = await api({ action: "read" });
+    checkSchema(d);
     sessionStorage.setItem("pt_pw", pw); $("#pw").value = "";
     lastHash = JSON.stringify(d); db = normalize(d); showApp(true); render(); setSync("ok");
   } catch (e) {
