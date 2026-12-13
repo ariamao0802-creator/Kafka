@@ -331,7 +331,8 @@ $("#btnLog").onclick = () => {
   $("#dlgLog").showModal();
 };
 function renderTasks() {
-  $("#taskList").innerHTML = [...db.Tasks].sort((a, b) => String(b.t).localeCompare(String(a.t)))
+  // open tasks first, then completed ones; inside each group oldest task first
+  $("#taskList").innerHTML = [...db.Tasks].sort((a, b) => (a.done - b.done) || String(a.t).localeCompare(String(b.t)))
     .map(t => `<li class="${t.done ? "done" : ""}"><label><input type="checkbox" data-id="${esc(t.id)}" ${t.done ? "checked" : ""}> ${esc(t.text)}</label> <span class="small">${new Date(t.t).toLocaleDateString("uk-UA")}</span></li>`).join("") || "<li>Порожньо</li>";
 }
 $("#btnTasks").onclick = () => { renderTasks(); $("#dlgTasks").showModal(); };
