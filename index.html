@@ -4,17 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Трекер прогресу</title>
-<link rel="stylesheet" href="style.css?v=3">
+<script>try{var t=localStorage.getItem("pt_theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <header>
   <h1>🍄 Трекер прогресу</h1>
-  <nav id="nav" hidden>
-    <span id="sync" class="small" title="Стан синхронізації">●</span>
-    <button id="btnTasks">Завдання</button>
-    <button id="btnLog">Журнал змін</button>
-    <button id="btnLogout">↪ Вийти</button>
-  </nav>
+  <div class="hdr-right">
+    <button id="btnTheme" title="Змінити тему"></button>
+    <nav id="nav" hidden>
+      <span id="sync" class="small" title="Стан синхронізації">●</span>
+      <button id="btnTasks">Завдання</button>
+      <button id="btnLog">Журнал змін</button>
+      <button id="btnLogout">↪ Вийти</button>
+    </nav>
+  </div>
 </header>
 
 <div id="banner" class="banner" hidden>⚠ Скрипт Google Sheets застарілий — зміни можуть не зберігатися. Вставте новий Code.gs в Apps Script і розгорніть нову версію (Deploy → Manage deployments → Edit → New version).<br><small>Сайт зараз звертається до скрипта …<code id="bannerUrl"></code> — це має збігатися з Web app URL у Manage deployments.</small></div>
@@ -33,6 +37,8 @@
         <option value="name">За назвою</option>
         <option value="most">Спершу майже готові</option>
         <option value="least">Спершу найменш готові</option>
+        <option value="oldest">Найстарше</option>
+        <option value="forgotten">Забуте</option>
       </select>
       <input id="search" placeholder="Пошук…">
       <button id="btnAdd" class="primary">+ Новий тайтл</button>
@@ -63,7 +69,11 @@
     </div>
     <label>Оригінал (посилання) <input name="origUrl" type="url"></label>
     <label>Наш сайт (посилання) <input name="siteUrl" type="url"></label>
-    <label>Звуки <input name="sounds"></label>
+    <label>Колаб <input name="collab"></label>
+    <div class="row2">
+      <label>Почато <input name="started" type="date"></label>
+      <label>Останнє оновлення <input name="updated" type="date"></label>
+    </div>
     <div class="actions">
       <button type="button" id="cancelTitle">Скасувати</button>
       <button type="submit" class="primary" id="saveTitle">Додати</button>
@@ -102,7 +112,7 @@
   <div class="actions"><button class="close">Закрити</button></div>
 </dialog>
 
-<script src="config.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="config.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

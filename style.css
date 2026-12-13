@@ -7,7 +7,10 @@
   --line:color-mix(in srgb,var(--brown) 30%,var(--cream));--link:#6f5440;
   --bar1:var(--mauve);--bar2:var(--brown);--err:#b3382c;
 }
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;
+:root[data-theme="light"]{color-scheme:light}
+:root[data-theme="dark"]{color-scheme:dark;
+  --bg:#2b211b;--card:#372b23;--ink:var(--cream);--line:#54433a;--link:var(--pink);--bar2:var(--pink)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
   --bg:#2b211b;--card:#372b23;--ink:var(--cream);--line:#54433a;--link:var(--pink);--bar2:var(--pink)}}
 input[type=checkbox]{accent-color:var(--mauve)}
 *{box-sizing:border-box}
@@ -62,3 +65,7 @@ dialog{overflow-x:hidden}
 dialog input,dialog select{width:100%;min-width:0}
 .row3>label,.row2>label{min-width:0}
 .banner{background:var(--err);color:#fff;padding:.6rem 1rem;text-align:center;font-size:.9rem}
+.hdr-right{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.dates{display:flex;gap:.4rem 1rem;flex-wrap:wrap;margin-bottom:.5rem;opacity:1}
+.dates .stale{background:color-mix(in srgb,var(--pink) 55%,transparent);border:1px solid var(--mauve);border-radius:99px;padding:0 .5rem;font-weight:600}
+.item.is-stale{border-color:var(--mauve)}

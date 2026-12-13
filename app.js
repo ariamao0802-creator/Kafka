@@ -62,7 +62,11 @@ function write(op) {            // one request at a time, in click order
   return queue;
 }
 // Warns when the deployed Google script is older than this site expects.
-function checkSchema(d) { $("#bannerUrl").textContent = API_URL.slice(-16); $("#banner").hidden = !!(d._schema && d._schema.Chapters && d._schema.Chapters.includes("beta")); }
+function checkSchema(d) {
+  $("#bannerUrl").textContent = API_URL.slice(-16);
+  const sc = d._schema;
+  $("#banner").hidden = !!(sc && sc.Chapters && sc.Chapters.includes("beta") && sc.Titles && sc.Titles.includes("updated"));
+}
 function put(sheet, row) {
   const arr = db[sheet], i = arr.findIndex(x => x.id === row.id);
   i < 0 ? arr.push(row) : arr[i] = row;
@@ -91,6 +95,32 @@ function stats(t) {
   return { total: Math.max(t.total, b.ch[b.ch.length - 1].number), translated: Math.max(t.translated, b.tr), published: t.published, hasCh: true };
 }
 
+// ---- Dates ---------------------------------------------------------------------
+const DAY = 86400000;
+function parseDate(v) {
+  if (!v) return null;
+  const str = String(v).trim(); let m;
+  if ((m = str.match(/^(\d{4})-(\d{2})-(\d{2})$/))) return new Date(+m[1], m[2] - 1, +m[3]);
+  if ((m = str.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/))) return new Date(+m[3], m[2] - 1, +m[1]);
+  const d = new Date(str); return isNaN(d) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+const isoDate = d => d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : "";
+const fmtDate = d => d ? d.toLocaleDateString("uk-UA") : "—";
+const todayDate = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
+const dateKey = v => { const d = parseDate(v); return d ? d.getTime() : Number.MAX_SAFE_INTEGER; };   // empty dates sort last
+const plural = (n, [one, few, many]) => { const a = n % 10, b = n % 100; return n + " " + (a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many); };
+function ago(d) {                                    // never shows less than a day
+  const n = Math.max(1, Math.round((todayDate() - d) / DAY));
+  if (n < 30) return plural(n, ["день", "дні", "днів"]) + " тому";
+  if (n < 365) return plural(Math.max(1, Math.floor(n / 30.4375)), ["місяць", "місяці", "місяців"]) + " тому";
+  const y = Math.floor(n / 365.25), mo = Math.floor((n - y * 365.25) / 30.4375);
+  return plural(y, ["рік", "роки", "років"]) + (mo ? ` ${mo} міс.` : "") + " тому";
+}
+function isStale(d) {                                // last update more than 6 months ago
+  if (!d) return false;
+  const lim = new Date(d); lim.setMonth(lim.getMonth() + 6); return lim < todayDate();
+}
+
 // ---- Main list (codename is intentionally NOT shown here) -----------------
 function render() {
   const q = $("#search").value.trim().toLowerCase();
@@ -98,7 +128,12 @@ function render() {
   const ready = t => { const s = stats(t); return pct(s.translated, s.total); };
   const list = db.Titles
     .filter(t => !q || t.name.toLowerCase().includes(q) || String(t.codename || "").toLowerCase().includes(q))
-    .sort((a, b) => mode === "most" ? ready(b) - ready(a) : mode === "least" ? ready(a) - ready(b) : a.name.localeCompare(b.name, "uk"));
+    .sort((a, b) =>
+      mode === "most" ? ready(b) - ready(a) :
+      mode === "least" ? ready(a) - ready(b) :
+      mode === "oldest" ? dateKey(a.started) - dateKey(b.started) :        // longest since "Почато" first
+      mode === "forgotten" ? dateKey(a.updated) - dateKey(b.updated) :     // longest since last update first
+      a.name.localeCompare(b.name, "uk"));
 
   const all = db.Titles.map(stats);
   $("#stats").innerHTML =
@@ -109,9 +144,11 @@ function render() {
 
   $("#list").innerHTML = list.map(t => {
     const s = stats(t), orig = safeUrl(t.origUrl), site = safeUrl(t.siteUrl);
-    return `<article class="item">
+    const st = parseDate(t.started), up = parseDate(t.updated), stale = isStale(up);
+    return `<article class="item${stale ? " is-stale" : ""}">
       <h3><span>${esc(t.name)}</span><span class="small">${pct(s.translated, s.total)}% перекладено</span></h3>
-      <div class="tags"><span class="tag">У нас: ${esc(t.ourStatus)}</span><span class="tag">Оригінал: ${esc(t.origStatus)}</span>${t.sounds ? `<span class="tag">Звуки: ${esc(t.sounds)}</span>` : ""}</div>
+      <div class="tags"><span class="tag">У нас: ${esc(t.ourStatus)}</span><span class="tag">Оригінал: ${esc(t.origStatus)}</span>${t.collab ? `<span class="tag">Колаб: ${esc(t.collab)}</span>` : ""}</div>
+      ${st || up ? `<div class="dates small">${st ? `<span title="${fmtDate(st)}">Почато: ${ago(st)}</span>` : ""}${up ? `<span class="${stale ? "stale" : ""}" title="${fmtDate(up)}">${stale ? "⚠ " : ""}Останнє оновлення: ${ago(up)}</span>` : ""}</div>` : ""}
       <div class="small">Перекладено ${s.translated} / ${s.total}</div>
       <div class="bar"><i style="width:${pct(s.translated, s.total)}%"></i></div>
       <div class="small">Викладено ${s.published} / ${s.total}</div>
@@ -144,7 +181,7 @@ function openForm(t) {
   $("#dlgTitleHead").textContent = t ? "Редагувати тайтл" : "Новий тайтл";
   $("#saveTitle").textContent = t ? "Зберегти" : "Додати";
   const b = t && bench(t), hasCh = !!(b && b.ch.length);
-  if (t) { const s = stats(t); for (const [k, v] of Object.entries({ ...t, translated: s.translated, published: s.published })) if (f.elements[k]) f.elements[k].value = v; }
+  if (t) { const s = stats(t); for (const [k, v] of Object.entries({ ...t, translated: s.translated, published: s.published, started: isoDate(parseDate(t.started)), updated: isoDate(parseDate(t.updated)) })) if (f.elements[k]) f.elements[k].value = v; }
   f.elements.translated.min = hasCh ? b.tr : 0;       // can't go below what the chapters already show
   $("#derivedNote").textContent = hasCh ? `Перекладено не менше за останній розділ із готовою Бетою (${b.tr}). Щоб зменшити — зніміть позначку в розділах.` : "";
   $("#derivedNote").hidden = !hasCh;
@@ -194,7 +231,7 @@ function renderDetail() {
   if (!t) { dirty = false; return $("#dlgDetail").close(); }
   const s = stats(t), ch = draftSorted();
   $("#dName").textContent = t.name;
-  $("#dMeta").innerHTML = `Кодова назва: <b>${esc(t.codename || "—")}</b>`;
+  $("#dMeta").innerHTML = `Кодова назва: <b>${esc(t.codename || "—")}</b><br>Почато: ${fmtDate(parseDate(t.started))} · Останнє оновлення: ${fmtDate(parseDate(t.updated))}`;
   $("#dProgress").innerHTML =
     `<div class="small">Перекладено ${s.translated} / ${s.total}</div><div class="bar"><i style="width:${pct(s.translated, s.total)}%"></i></div>` +
     `<div class="small">Викладено ${s.published} / ${s.total}</div><div class="bar pub"><i style="width:${pct(s.published, s.total)}%"></i></div>`;
@@ -311,3 +348,18 @@ $("#btnLogout").onclick = logout;
 setInterval(() => { if (pw && !document.hidden) refresh(); }, POLL_MS);
 document.addEventListener("visibilitychange", () => { if (pw && !document.hidden) refresh(); });
 if (pw) { showApp(true); refresh(true); }
+
+// ---- Light / dark theme (choice is remembered on this device) -------------------
+const THEME_KEY = "pt_theme";
+function themeIsDark() {
+  return (document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
+}
+function updateThemeBtn() { $("#btnTheme").textContent = themeIsDark() ? "☀️ Світла" : "🌙 Темна"; }
+$("#btnTheme").onclick = () => {
+  const next = themeIsDark() ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem(THEME_KEY, next); } catch {}
+  updateThemeBtn();
+};
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", updateThemeBtn);
+updateThemeBtn();
