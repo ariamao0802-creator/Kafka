@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Трекер прогресу</title>
 <script>try{var t=localStorage.getItem("pt_theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <header>
@@ -54,6 +54,11 @@
   <form method="dialog" id="formTitle">
     <h2 id="dlgTitleHead">Новий тайтл</h2>
     <label>Назва <input name="name" required></label>
+    <div class="small">Тип проєкту</div>
+    <div class="seg" role="radiogroup" aria-label="Тип проєкту">
+      <label><input type="radio" name="kind" value="Комікс" checked> Комікс</label>
+      <label><input type="radio" name="kind" value="Роман"> Роман</label>
+    </div>
     <label>Кодова назва <input name="codename"></label>
     <div class="row3">
       <label>Усього <input name="total" type="number" min="0" value="0"></label>
@@ -112,7 +117,7 @@
   <div class="actions"><button class="close">Закрити</button></div>
 </dialog>
 
-<script src="config.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="config.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

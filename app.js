@@ -1,7 +1,12 @@
 // Progress Tracker front-end. Data lives in Google Sheets via apps-script/Code.gs.
 const API_URL = window.TRACKER_CONFIG.API_URL;
 const POLL_MS = 30000;
-const STAGES = [["clean", "Клін"], ["translate", "Переклад"], ["type", "Тайп"], ["beta", "Бета"]];
+// Project types and the stages each one has. The LAST stage of a type is the one that raises "Перекладено".
+const ALL_STAGES = { clean: "Клін", translate: "Переклад", type: "Тайп", beta: "Бета", edit: "Редагування" };
+const KINDS = { "Комікс": ["clean", "translate", "type", "beta"], "Роман": ["translate", "edit"] };
+const kindOf = t => (t && KINDS[t.kind]) ? t.kind : "Комікс";
+const stagesOf = t => KINDS[kindOf(t)].map(k => [k, ALL_STAGES[k]]);
+const lastStage = t => { const k = KINDS[kindOf(t)]; return k[k.length - 1]; };
 const ICON = ["–", "🕒", "✓"];
 const ICON_TITLE = ["Не розпочато", "В процесі", "Готово"];
 const stage = v => [0, 1, 2].includes(Number(v)) ? Number(v) : 0;
@@ -18,16 +23,28 @@ let lastHash = "", pending = 0, editingId = null, detailId = null;
 // ---- API ---------------------------------------------------------------
 async function api(body) {
   // text/plain avoids a CORS preflight, which Apps Script can't answer.
-  const r = await fetch(API_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ pw, ...body }) });
-  const d = await r.json();
+  let text;
+  try {
+    const r = await fetch(API_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ pw, ...body }) });
+    text = await r.text();
+  } catch (e) { throw new Error("NET:" + e.message); }
+  let d;
+  try { d = JSON.parse(text); } catch { throw new Error("NOTJSON:" + text.replace(/\s+/g, " ").slice(0, 100)); }
   if (d.error) throw new Error(d.error);
   return d;
+}
+// Human-readable reason for a failed request.
+function describeError(e) {
+  const m = e.message || String(e);
+  if (m.startsWith("NET:")) return "немає зв'язку зі скриптом (" + m.slice(4) + "). Перевірте API_URL у config.js і чи доступ до Web app — «Anyone».";
+  if (m.startsWith("NOTJSON:")) return "скрипт відповів не даними, а сторінкою: «" + m.slice(8) + "». Зазвичай це означає, що доступ не «Anyone» або URL неправильний.";
+  return "помилка скрипта: " + m;
 }
 function normalize(d) {
   const n = v => Number(v) || 0;
   return {
     Titles: (d.Titles || []).map(t => ({ ...t, total: n(t.total), translated: n(t.translated), published: n(t.published) })),
-    Chapters: (d.Chapters || []).filter((c, i, a) => a.findIndex(x => x.id === c.id) === i).map(c => ({ ...c, number: Number(c.number), clean: stage(c.clean), translate: stage(c.translate), type: stage(c.type), beta: stage(c.beta) })),
+    Chapters: (d.Chapters || []).filter((c, i, a) => a.findIndex(x => x.id === c.id) === i).map(c => ({ ...c, number: Number(c.number), clean: stage(c.clean), translate: stage(c.translate), type: stage(c.type), beta: stage(c.beta), edit: stage(c.edit) })),
     Tasks: (d.Tasks || []).map(t => ({ ...t, done: t.done === true || String(t.done).toUpperCase() === "TRUE" })),
     Log: d.Log || []
   };
@@ -51,7 +68,7 @@ async function refresh(force) {
     if (force || h !== lastHash) { lastHash = h; db = normalize(d); render(); if ($("#dlgDetail").open) renderDetail(); if ($("#dlgTasks").open) renderTasks(); }
     setSync("ok");
   } catch (e) {
-    if (e.message === "auth") logout(); else setSync("err");
+    if (e.message === "auth") logout(); else { setSync("err"); $("#sync").title = describeError(e); }
   }
 }
 let queue = Promise.resolve(), failures = 0;
@@ -64,8 +81,8 @@ function write(op) {            // one request at a time, in click order
 // Warns when the deployed Google script is older than this site expects.
 function checkSchema(d) {
   $("#bannerUrl").textContent = API_URL.slice(-16);
-  const sc = d._schema;
-  $("#banner").hidden = !!(sc && sc.Chapters && sc.Chapters.includes("beta") && sc.Titles && sc.Titles.includes("updated"));
+  const sc = d._schema, has = (sheet, col) => !!(sc && sc[sheet] && sc[sheet].includes(col));
+  $("#banner").hidden = has("Chapters", "edit") && has("Titles", "kind") && has("Titles", "updated");
 }
 function put(sheet, row) {
   const arr = db[sheet], i = arr.findIndex(x => x.id === row.id);
@@ -85,7 +102,8 @@ const chaptersOf = id => db.Chapters.filter(c => c.titleId === id).sort((a, b) =
 // Chapter progress as chapter NUMBERS: highest chapter with Бета done / with all four stages done.
 function bench(t) {
   const ch = chaptersOf(t.id);
-  return { ch, tr: ch.filter(c => c.beta === 2).reduce((m, c) => Math.max(m, c.number), 0) };
+  const last = lastStage(t);
+  return { ch, tr: ch.filter(c => c[last] === 2).reduce((m, c) => Math.max(m, c.number), 0) };
 }
 // "Перекладено" = highest chapter with Бета done (the number typed in the profile is a baseline).
 // "Викладено" is only the number typed in the profile.
@@ -182,6 +200,7 @@ function openForm(t) {
   $("#saveTitle").textContent = t ? "Зберегти" : "Додати";
   const b = t && bench(t), hasCh = !!(b && b.ch.length);
   if (t) { const s = stats(t); for (const [k, v] of Object.entries({ ...t, translated: s.translated, published: s.published, started: isoDate(parseDate(t.started)), updated: isoDate(parseDate(t.updated)) })) if (f.elements[k]) f.elements[k].value = v; }
+  f.elements.kind.value = kindOf(t);
   f.elements.translated.min = hasCh ? b.tr : 0;       // can't go below what the chapters already show
   $("#derivedNote").textContent = hasCh ? `Перекладено не менше за останній розділ із готовою Бетою (${b.tr}). Щоб зменшити — зніміть позначку в розділах.` : "";
   $("#derivedNote").hidden = !hasCh;
@@ -208,7 +227,7 @@ $("#formTitle").addEventListener("submit", e => {
 function syncTask(t, c, k, state) {
   const id = `ch:${c.id}:${k}`, old = db.Tasks.find(x => x.id === id);
   if (state === 0) { if (old) del("Tasks", id); return; }
-  put("Tasks", { id, text: `«${t.name}» — розділ ${c.number}: ${STAGES.find(x => x[0] === k)[1]}`, done: state === 2, t: old ? old.t : new Date().toISOString() });
+  put("Tasks", { id, text: `«${t.name}» — розділ ${c.number}: ${ALL_STAGES[k]}`, done: state === 2, t: old ? old.t : new Date().toISOString() });
 }
 function dropTasks(chapterId) {
   db.Tasks.filter(x => String(x.id).startsWith(`ch:${chapterId}:`)).forEach(x => del("Tasks", x.id));
@@ -235,13 +254,14 @@ function renderDetail() {
   $("#dProgress").innerHTML =
     `<div class="small">Перекладено ${s.translated} / ${s.total}</div><div class="bar"><i style="width:${pct(s.translated, s.total)}%"></i></div>` +
     `<div class="small">Викладено ${s.published} / ${s.total}</div><div class="bar pub"><i style="width:${pct(s.published, s.total)}%"></i></div>`;
-  const done = ch.reduce((n, c) => n + STAGES.filter(([k]) => c[k] === 2).length, 0);
-  $("#chapHead").textContent = ch.length ? `Розділи: ${ch.length} (завдань зроблено ${done} з ${ch.length * STAGES.length})` : "Розділи";
+  const stg = stagesOf(t);
+  const done = ch.reduce((n, c) => n + stg.filter(([k]) => c[k] === 2).length, 0);
+  $("#chapHead").textContent = ch.length ? `Розділи: ${ch.length} (завдань зроблено ${done} з ${ch.length * stg.length})` : "Розділи";
   const box = $("#chapList"), scroll = box.scrollTop;
   box.innerHTML = ch.length
-    ? `<table class="chtable"><thead><tr><th>Розділ</th>${STAGES.map(s => `<th>${s[1]}</th>`).join("")}<th></th></tr></thead><tbody>` +
+    ? `<table class="chtable"><thead><tr><th>Розділ</th>${stg.map(s => `<th>${s[1]}</th>`).join("")}<th></th></tr></thead><tbody>` +
       ch.map(c => `<tr><td class="num">${esc(c.number)}</td>` +
-        STAGES.map(([k]) => `<td><button class="cell s${c[k]}" data-chap="${esc(c.id)}" data-k="${k}" title="${ICON_TITLE[c[k]]}">${ICON[c[k]]}</button></td>`).join("") +
+        stg.map(([k]) => `<td><button class="cell s${c[k]}" data-chap="${esc(c.id)}" data-k="${k}" title="${ICON_TITLE[c[k]]}">${ICON[c[k]]}</button></td>`).join("") +
         `<td><button class="x" data-delchap="${esc(c.id)}" title="Видалити розділ">✕</button></td></tr>`).join("") +
       `</tbody></table>`
     : `<p class="small">Розділів ще немає.</p>`;
@@ -263,7 +283,7 @@ $("#btnAddChap").onclick = () => {
   if ($("#chapNum").value === "" || !isFinite(n) || n < 0) { err.textContent = "Вкажіть коректний номер."; err.hidden = false; return; }
   if (max !== null && n <= max) { err.textContent = `Номер має бути більшим за ${max}.`; err.hidden = false; return; }
   err.hidden = true;
-  draft.push({ id: crypto.randomUUID(), titleId: detailId, number: n, clean: 0, translate: 0, type: 0, beta: 0 });
+  draft.push({ id: crypto.randomUUID(), titleId: detailId, number: n, clean: 0, translate: 0, type: 0, beta: 0, edit: 0 });
   setDirty(true); renderDetail();
 };
 $("#chapList").addEventListener("click", e => {
@@ -280,16 +300,16 @@ $("#chapList").addEventListener("click", e => {
 });
 $("#dSave").onclick = () => {
   const t = db.Titles.find(x => x.id === detailId); if (!t) return;
-  const saved = chaptersOf(t.id), before = failures;
+  const saved = chaptersOf(t.id), before = failures, stg = stagesOf(t);
   for (const o of saved) if (!draft.some(c => c.id === o.id)) {
     dropTasks(o.id); del("Chapters", o.id); addLog(`«${t.name}»: видалено розділ ${o.number}`);
   }
   for (const c of draft) {
     const o = saved.find(x => x.id === c.id);
-    if (o && !STAGES.some(([k]) => o[k] !== c[k])) continue;      // unchanged
+    if (o && !stg.some(([k]) => o[k] !== c[k])) continue;      // unchanged
     put("Chapters", { ...c });
     if (!o) addLog(`«${t.name}»: додано розділ ${c.number}`);
-    for (const [k, label] of STAGES) {
+    for (const [k, label] of stg) {
       const prev = o ? o[k] : 0;
       if (prev === c[k]) continue;
       syncTask(t, c, k, c[k]);
@@ -338,7 +358,7 @@ async function tryLogin() {
     sessionStorage.setItem("pt_pw", pw); $("#pw").value = "";
     lastHash = JSON.stringify(d); db = normalize(d); showApp(true); render(); setSync("ok");
   } catch (e) {
-    err.textContent = e.message === "auth" ? "Невірний пароль" : "Не вдалося підключитися до таблиці";
+    err.textContent = e.message === "auth" ? "Невірний пароль" : "Не вдалося підключитися до таблиці: " + describeError(e);
     err.hidden = false; pw = "";
   }
 }
