@@ -35,7 +35,7 @@ function normalize(d) {
 function setSync(state) { const s = $("#sync"); s.className = "small " + state; }
 function toast(msg, ok) {   // top layer, so it stays visible above open dialogs
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
-  t.style.background = ok ? "var(--accent2)" : "var(--err)"; t.style.color = ok ? "#1f2316" : "#fff";
+  t.style.background = ok ? "var(--pink)" : "var(--err)"; t.style.color = ok ? "#3d2e23" : "#fff";
   try { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); } catch {}
   clearTimeout(toast.h);
   toast.h = setTimeout(() => { try { t.hidePopover(); } catch {} t.hidden = true; }, ok ? 3000 : 10000);
@@ -62,7 +62,7 @@ function write(op) {            // one request at a time, in click order
   return queue;
 }
 // Warns when the deployed Google script is older than this site expects.
-function checkSchema(d) { $("#banner").hidden = !!(d._schema && d._schema.Chapters && d._schema.Chapters.includes("beta")); }
+function checkSchema(d) { $("#bannerUrl").textContent = API_URL.slice(-16); $("#banner").hidden = !!(d._schema && d._schema.Chapters && d._schema.Chapters.includes("beta")); }
 function put(sheet, row) {
   const arr = db[sheet], i = arr.findIndex(x => x.id === row.id);
   i < 0 ? arr.push(row) : arr[i] = row;
