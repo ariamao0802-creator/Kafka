@@ -1,5 +1,14 @@
 // Progress Tracker front-end. Data lives in Google Sheets via apps-script/Code.gs.
-const API_URL = window.TRACKER_CONFIG.API_URL;
+const APP_VERSION = "8";   // must match <html data-v="..."> in index.html
+if (document.documentElement.dataset.v !== APP_VERSION && window.fatal)
+  window.fatal("Файли сайту різних версій (index.html: " + document.documentElement.dataset.v + ", app.js: " + APP_VERSION + "). Завантажте на GitHub ВСІ файли з останнього оновлення.");
+const API_URL = (window.TRACKER_CONFIG || {}).API_URL;
+// Browser storage can be blocked (in-app browsers, private tabs); never let that stop the site.
+const ss = {
+  get: k => { try { return sessionStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { sessionStorage.setItem(k, v); } catch {} },
+  del: k => { try { sessionStorage.removeItem(k); } catch {} }
+};
 const POLL_MS = 30000;
 // Project types and the stages each one has. The LAST stage of a type is the one that raises "Перекладено".
 const ALL_STAGES = { clean: "Клін", translate: "Переклад", type: "Тайп", beta: "Бета", edit: "Редагування" };
@@ -16,7 +25,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const safeUrl = u => /^https?:\/\//i.test(u) ? u : "";
 const pct = (a, t) => t > 0 ? Math.min(100, Math.round(a / t * 100)) : 0;
 
-let pw = sessionStorage.getItem("pt_pw") || "";
+let pw = ss.get("pt_pw") || "";
 let db = { Titles: [], Chapters: [], Tasks: [], Log: [] };
 let lastHash = "", pending = 0, editingId = null, detailId = null;
 
@@ -348,7 +357,7 @@ $("#taskList").addEventListener("change", e => {
 
 // ---- Auth & startup ---------------------------------------------------------------
 function showApp(on) { $("#login").hidden = on; $("#app").hidden = !on; $("#nav").hidden = !on; }
-function logout() { pw = ""; sessionStorage.removeItem("pt_pw"); lastHash = ""; db = { Titles: [], Chapters: [], Tasks: [], Log: [] }; showApp(false); }
+function logout() { pw = ""; ss.del("pt_pw"); lastHash = ""; db = { Titles: [], Chapters: [], Tasks: [], Log: [] }; showApp(false); }
 async function tryLogin() {
   const err = $("#loginErr"); err.hidden = true;
   if (!API_URL || API_URL.startsWith("PASTE")) { err.textContent = "Вкажіть API_URL у config.js"; err.hidden = false; return; }
@@ -356,7 +365,7 @@ async function tryLogin() {
   try {
     const d = await api({ action: "read" });
     checkSchema(d);
-    sessionStorage.setItem("pt_pw", pw); $("#pw").value = "";
+    ss.set("pt_pw", pw); $("#pw").value = "";
     lastHash = JSON.stringify(d); db = normalize(d); showApp(true); render(); setSync("ok");
   } catch (e) {
     err.textContent = e.message === "auth" ? "Невірний пароль" : "Не вдалося підключитися до таблиці: " + describeError(e);
@@ -382,5 +391,5 @@ $("#btnTheme").onclick = () => {
   try { localStorage.setItem(THEME_KEY, next); } catch {}
   updateThemeBtn();
 };
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", updateThemeBtn);
+try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", updateThemeBtn); } catch {}
 updateThemeBtn();

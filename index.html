@@ -1,11 +1,29 @@
 <!DOCTYPE html>
-<html lang="uk">
+<html lang="uk" data-v="8">
 <head>
 <meta charset="utf-8">
+<script>
+// Shows any startup problem on screen (useful on phones, where there is no console).
+window.fatal = function (msg) {
+  var d = document.getElementById("fatal");
+  if (!d) {
+    d = document.createElement("div"); d.id = "fatal";
+    d.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:2147483647;background:#b3382c;color:#fff;padding:10px 12px;font:14px/1.4 system-ui,sans-serif;white-space:pre-wrap";
+    document.documentElement.appendChild(d);
+  }
+  d.textContent += msg + "\n";
+};
+window.addEventListener("error", function (e) {
+  var t = e.target;
+  if (t && (t.src || t.href)) window.fatal("Не завантажився файл: " + (t.src || t.href).split("/").pop());
+  else window.fatal("Помилка: " + e.message + " (" + String(e.filename || "").split("/").pop() + ":" + e.lineno + ")");
+}, true);
+window.addEventListener("unhandledrejection", function (e) { window.fatal("Помилка: " + (e.reason && e.reason.message || e.reason)); });
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Трекер прогресу</title>
 <script>try{var t=localStorage.getItem("pt_theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <header>
@@ -117,7 +135,7 @@
   <div class="actions"><button class="close">Закрити</button></div>
 </dialog>
 
-<script src="config.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="config.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
