@@ -69,3 +69,47 @@ dialog input,dialog select{width:100%;min-width:0}
 .dates{display:flex;gap:.4rem 1rem;flex-wrap:wrap;margin-bottom:.5rem;opacity:1}
 .dates .stale{background:color-mix(in srgb,var(--pink) 55%,transparent);border:1px solid var(--mauve);border-radius:99px;padding:0 .5rem;font-weight:600}
 .item.is-stale{border-color:var(--mauve)}
+.seg{display:grid;grid-template-columns:1fr 1fr;margin:.3rem 0 .6rem;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg label{display:block;margin:0;padding:.5rem;text-align:center;cursor:pointer;font-size:.95rem;position:relative}
+.seg input{position:absolute;opacity:0;width:0;height:0;padding:0;border:0}
+.seg label:has(input:checked){background:var(--pink);color:#3d2e23;font-weight:700}
+.seg label:has(input:focus-visible){outline:2px solid var(--mauve);outline-offset:-2px}
+/* ---- dialogs: floating X, always-visible actions, fits phones ---- */
+dialog{padding:1rem;max-height:calc(100vh - 1rem);max-height:calc(100dvh - 1rem);width:min(520px,calc(100vw - 1rem))}
+#dlgDetail{width:min(640px,calc(100vw - 1rem))}
+.dlg-head{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:.5rem;background:var(--card);margin:-1rem -1rem .6rem;padding:.7rem 1rem;border-bottom:1px solid var(--line)}
+.dlg-head h2{margin:0;font-size:1.15rem;overflow-wrap:anywhere}
+.x-close{flex:none;width:2.2rem;height:2.2rem;padding:0;border-radius:50%;line-height:1;font-size:1rem}
+.actions{flex-wrap:wrap}
+.actions.sticky{position:sticky;bottom:0;z-index:5;background:var(--card);margin:1rem -1rem -1rem;padding:.7rem 1rem;border-top:1px solid var(--line)}
+#chapList{max-height:none;overflow:visible}
+.chtable{table-layout:fixed}
+.chtable th:first-child{width:3rem}
+.chtable th:last-child{width:2.2rem}
+.chtable th{overflow-wrap:anywhere}
+dialog input[type=checkbox]{width:auto}
+.tasklist{list-style:none;padding:0}
+.tasklist li{margin:.4rem 0}
+.tasklist label{display:flex;gap:.5rem;align-items:flex-start;margin:0}
+.assign{display:flex;flex-wrap:wrap;gap:.2rem .9rem;margin:.3rem 0 .6rem}
+.assign label{display:inline-flex;align-items:center;gap:.4rem;margin:0}
+.mine-item{display:flex;gap:.6rem;align-items:center;justify-content:space-between;padding:.5rem 0;border-bottom:1px solid var(--line)}
+.mine-item>div{flex:1;min-width:0}
+.acclist{list-style:none;padding:0}
+.acc{display:flex;justify-content:space-between;gap:.5rem;align-items:center;padding:.5rem 0;border-bottom:1px solid var(--line)}
+.acc-btns{display:flex;gap:.4rem;flex:none}
+@media(max-width:480px){
+  header{padding:.7rem .8rem}
+  .hdr-right button,nav button{padding:.4rem .6rem;font-size:.9rem}
+  dialog{padding:.75rem}
+  .dlg-head{margin:-.75rem -.75rem .5rem;padding:.6rem .75rem}
+  .actions.sticky{margin:1rem -.75rem -.75rem;padding:.6rem .75rem}
+  .actions button{flex:1}
+  .chtable{border-spacing:2px}
+  .chtable th{font-size:.62rem;padding:.2rem 0}
+  .chtable th:first-child{width:2.2rem}
+  .chtable th:last-child{width:1.8rem}
+  .chtable .cell{min-height:2.3rem;padding:.2rem 0}
+  .chtable .x{padding:.2rem .1rem}
+  .row3{gap:.3rem}
+}

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="uk" data-v="8">
+<html lang="uk" data-v="9">
 <head>
 <meta charset="utf-8">
 <script>
@@ -23,7 +23,7 @@ window.addEventListener("unhandledrejection", function (e) { window.fatal("По�
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Трекер прогресу</title>
 <script>try{var t=localStorage.getItem("pt_theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <header>
@@ -31,9 +31,12 @@ window.addEventListener("unhandledrejection", function (e) { window.fatal("По�
   <div class="hdr-right">
     <button id="btnTheme" title="Змінити тему"></button>
     <nav id="nav" hidden>
+      <span id="who" class="small"></span>
       <span id="sync" class="small" title="Стан синхронізації">●</span>
+      <button id="btnMine" hidden>Мої проєкти</button>
       <button id="btnTasks">Завдання</button>
-      <button id="btnLog">Журнал змін</button>
+      <button id="btnLog" hidden>Журнал змін</button>
+      <button id="btnAccounts" hidden>Акаунти</button>
       <button id="btnLogout">↪ Вийти</button>
     </nav>
   </div>
@@ -59,7 +62,7 @@ window.addEventListener("unhandledrejection", function (e) { window.fatal("По�
         <option value="forgotten">Забуте</option>
       </select>
       <input id="search" placeholder="Пошук…">
-      <button id="btnAdd" class="primary">+ Новий тайтл</button>
+      <button id="btnAdd" class="primary" hidden>+ Новий тайтл</button>
     </div>
     <div id="stats" class="stats"></div>
     <div id="list"></div>
@@ -70,7 +73,7 @@ window.addEventListener("unhandledrejection", function (e) { window.fatal("По�
 
 <dialog id="dlgTitle">
   <form method="dialog" id="formTitle">
-    <h2 id="dlgTitleHead">Новий тайтл</h2>
+    <div class="dlg-head"><h2 id="dlgTitleHead">Новий тайтл</h2><button type="button" class="x-close" aria-label="Закрити">✕</button></div>
     <label>Назва <input name="name" required></label>
     <div class="small">Тип проєкту</div>
     <div class="seg" role="radiogroup" aria-label="Тип проєкту">
@@ -78,6 +81,10 @@ window.addEventListener("unhandledrejection", function (e) { window.fatal("По�
       <label><input type="radio" name="kind" value="Роман"> Роман</label>
     </div>
     <label>Кодова назва <input name="codename"></label>
+    <div id="assignWrap" hidden>
+      <div class="small">Відповідальні (можна обрати кількох)</div>
+      <div id="assignBox" class="assign"></div>
+    </div>
     <div class="row3">
       <label>Усього <input name="total" type="number" min="0" value="0"></label>
       <label>Перекладено <input name="translated" type="number" min="0" value="0"></label>
@@ -97,45 +104,66 @@ window.addEventListener("unhandledrejection", function (e) { window.fatal("По�
       <label>Почато <input name="started" type="date"></label>
       <label>Останнє оновлення <input name="updated" type="date"></label>
     </div>
-    <div class="actions">
-      <button type="button" id="cancelTitle">Скасувати</button>
+    <div class="actions sticky">
       <button type="submit" class="primary" id="saveTitle">Додати</button>
     </div>
   </form>
 </dialog>
 
 <dialog id="dlgDetail">
-  <h2 id="dName"></h2>
+  <div class="dlg-head"><h2 id="dName"></h2><button type="button" class="x-close" id="dClose" aria-label="Закрити">✕</button></div>
   <p class="small" id="dMeta"></p>
   <div id="dProgress"></div>
   <h3 id="chapHead">Розділи</h3>
   <div id="chapList"></div>
-  <div class="addchap">
+  <div class="addchap" id="chapAdd">
     <label id="chapLabel">Номер розділу <input id="chapNum" type="number" step="any" min="0"></label>
     <button id="btnAddChap" class="primary">+ Додати розділ</button>
   </div>
   <p id="chapErr" class="err" hidden></p>
-  <div class="actions">
+  <div class="actions sticky">
     <button id="dEdit">Редагувати</button>
-    <button id="dClose">Закрити</button>
     <button id="dSave" class="primary" disabled>Збережено ✓</button>
   </div>
 </dialog>
 
+<dialog id="dlgMine">
+  <div class="dlg-head"><h2>Мої проєкти</h2><button type="button" class="x-close" aria-label="Закрити">✕</button></div>
+  <div id="mineProjects"></div>
+  <h3>Мої завдання</h3>
+  <ul id="mineTasks" class="tasklist"></ul>
+</dialog>
+
 <dialog id="dlgLog">
-  <h2>Журнал змін</h2>
+  <div class="dlg-head"><h2>Журнал змін</h2><button type="button" class="x-close" aria-label="Закрити">✕</button></div>
   <ul id="logList"></ul>
-  <div class="actions"><button class="close">Закрити</button></div>
 </dialog>
 
 <dialog id="dlgTasks">
-  <h2>Історія завдань</h2>
-  <div class="row2"><input id="taskText" placeholder="Нове завдання"><button id="addTask" class="primary">Додати</button></div>
-  <ul id="taskList"></ul>
-  <div class="actions"><button class="close">Закрити</button></div>
+  <div class="dlg-head"><h2>Історія завдань</h2><button type="button" class="x-close" aria-label="Закрити">✕</button></div>
+  <div class="row2" id="taskAdd"><input id="taskText" placeholder="Нове завдання"><button id="addTask" class="primary">Додати</button></div>
+  <ul id="taskList" class="tasklist"></ul>
 </dialog>
 
-<script src="config.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<dialog id="dlgAccounts">
+  <div class="dlg-head"><h2>Акаунти</h2><button type="button" class="x-close" aria-label="Закрити">✕</button></div>
+  <p class="small">Пароль визначає, хто увійшов. Ваш власний пароль (Admin) задається в Apps Script і тут не показується.</p>
+  <ul id="accList" class="acclist"></ul>
+  <form id="accForm" autocomplete="off">
+    <label>Ім'я <input id="accName" maxlength="40" required></label>
+    <label>Доступ
+      <select id="accRole">
+        <option value="member">Учасник — лише призначені проєкти</option>
+        <option value="guest">Гість — лише перегляд</option>
+        <option value="admin">Адмін — повний доступ</option>
+      </select></label>
+    <label>Пароль <input id="accPass" type="text" autocomplete="off" placeholder="мінімум 4 символи"></label>
+    <p id="accErr" class="err" hidden></p>
+    <div class="actions"><button type="submit" class="primary" id="accSave">Додати акаунт</button></div>
+  </form>
+</dialog>
+
+<script src="config.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

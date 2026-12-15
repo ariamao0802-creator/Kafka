@@ -1,5 +1,5 @@
 // Progress Tracker front-end. Data lives in Google Sheets via apps-script/Code.gs.
-const APP_VERSION = "8";   // must match <html data-v="..."> in index.html
+const APP_VERSION = "9";   // must match <html data-v="..."> in index.html
 if (document.documentElement.dataset.v !== APP_VERSION && window.fatal)
   window.fatal("Файли сайту різних версій (index.html: " + document.documentElement.dataset.v + ", app.js: " + APP_VERSION + "). Завантажте на GitHub ВСІ файли з останнього оновлення.");
 const API_URL = (window.TRACKER_CONFIG || {}).API_URL;
@@ -26,6 +26,7 @@ const safeUrl = u => /^https?:\/\//i.test(u) ? u : "";
 const pct = (a, t) => t > 0 ? Math.min(100, Math.round(a / t * 100)) : 0;
 
 let pw = ss.get("pt_pw") || "";
+let me = { name: "", role: "" }, people = [], sandboxDirty = false;   // who is logged in; guest edits live only in memory
 let db = { Titles: [], Chapters: [], Tasks: [], Log: [] };
 let lastHash = "", pending = 0, editingId = null, detailId = null;
 
@@ -42,12 +43,30 @@ async function api(body) {
   if (d.error) throw new Error(d.error);
   return d;
 }
+const ERR_TEXT = {
+  "forbidden": "немає доступу до цієї дії", "read-only": "гостьовий режим: лише перегляд",
+  "name taken": "таке ім'я вже є", "password already used": "цей пароль уже використовується",
+  "password required": "вкажіть пароль", "password too short": "пароль має бути щонайменше 4 символи",
+  "bad name": "некоректне ім'я (без ком, до 40 символів)", "name reserved": "ім'я «Admin» зарезервоване", "duplicate chapter": "такий розділ уже існує"
+};
+const errText = m => ERR_TEXT[m] || m;
+// Apply the logged-in account's role to the page.
+function adoptMe(d) { if (d.me) me = d.me; if (d.people) people = d.people; applyRole(); }
+function applyRole() {
+  const r = me.role;
+  $("#who").textContent = me.name ? "👤 " + me.name : "";
+  $("#btnAdd").hidden = r !== "admin";
+  $("#btnAccounts").hidden = r !== "admin";
+  $("#btnLog").hidden = r === "member" || !r;
+  $("#btnMine").hidden = r === "guest" || !r;
+  $("#taskAdd").hidden = r === "guest";
+}
 // Human-readable reason for a failed request.
 function describeError(e) {
   const m = e.message || String(e);
   if (m.startsWith("NET:")) return "немає зв'язку зі скриптом (" + m.slice(4) + "). Перевірте API_URL у config.js і чи доступ до Web app — «Anyone».";
   if (m.startsWith("NOTJSON:")) return "скрипт відповів не даними, а сторінкою: «" + m.slice(8) + "». Зазвичай це означає, що доступ не «Anyone» або URL неправильний.";
-  return "помилка скрипта: " + m;
+  return "помилка скрипта: " + errText(m);
 }
 function normalize(d) {
   const n = v => Number(v) || 0;
@@ -69,12 +88,16 @@ function toast(msg, ok) {   // top layer, so it stays visible above open dialogs
 
 async function refresh(force) {
   if (pending && !force) return;
+  if (me.role === "guest" && sandboxDirty && !force) return;       // keep the guest's temporary edits until reload
   try {
     setSync("busy");
     const d = await api({ action: "read" });
-    checkSchema(d);
+    checkSchema(d); adoptMe(d);
     const h = JSON.stringify(d);
-    if (force || h !== lastHash) { lastHash = h; db = normalize(d); render(); if ($("#dlgDetail").open) renderDetail(); if ($("#dlgTasks").open) renderTasks(); }
+    if (force || h !== lastHash) {
+      lastHash = h; db = normalize(d); render();
+      if ($("#dlgDetail").open) renderDetail(); if ($("#dlgTasks").open) renderTasks(); if ($("#dlgMine").open) renderMine();
+    }
     setSync("ok");
   } catch (e) {
     if (e.message === "auth") logout(); else { setSync("err"); $("#sync").title = describeError(e); }
@@ -82,8 +105,9 @@ async function refresh(force) {
 }
 let queue = Promise.resolve(), failures = 0;
 function write(op) {            // one request at a time, in click order
+  if (me.role === "guest") { sandboxDirty = true; return Promise.resolve(); }   // guest: nothing is sent to the sheet
   pending++; setSync("busy");
-  queue = queue.then(() => api(op)).catch(e => { failures++; toast("Не вдалося зберегти: " + e.message); })
+  queue = queue.then(() => api(op)).catch(e => { failures++; toast("Не вдалося зберегти: " + errText(e.message)); })
     .then(() => { pending--; if (!pending) refresh(true); });
   return queue;
 }
@@ -91,7 +115,7 @@ function write(op) {            // one request at a time, in click order
 function checkSchema(d) {
   $("#bannerUrl").textContent = API_URL.slice(-16);
   const sc = d._schema, has = (sheet, col) => !!(sc && sc[sheet] && sc[sheet].includes(col));
-  $("#banner").hidden = has("Chapters", "edit") && has("Titles", "kind") && has("Titles", "updated");
+  $("#banner").hidden = has("Chapters", "edit") && has("Titles", "kind") && has("Titles", "updated") && has("Titles", "assignees") && has("Tasks", "owner");
 }
 function put(sheet, row) {
   const arr = db[sheet], i = arr.findIndex(x => x.id === row.id);
@@ -104,7 +128,7 @@ function del(sheet, id) {
   render(); if ($("#dlgDetail").open) renderDetail();
   return write({ action: "delete", sheet, id });
 }
-const addLog = text => put("Log", { id: crypto.randomUUID(), t: new Date().toISOString(), text });
+const addLog = text => { if (me.role !== "guest") put("Log", { id: crypto.randomUUID(), t: new Date().toISOString(), text }); };
 
 // ---- Derived data --------------------------------------------------------
 const chaptersOf = id => db.Chapters.filter(c => c.titleId === id).sort((a, b) => a.number - b.number);
@@ -174,7 +198,7 @@ function render() {
     const st = parseDate(t.started), up = parseDate(t.updated), stale = isStale(up);
     return `<article class="item${stale ? " is-stale" : ""}">
       <h3><span>${esc(t.name)}</span><span class="small">${pct(s.translated, s.total)}% перекладено</span></h3>
-      <div class="tags"><span class="tag">У нас: ${esc(t.ourStatus)}</span><span class="tag">Оригінал: ${esc(t.origStatus)}</span>${t.collab ? `<span class="tag">Колаб: ${esc(t.collab)}</span>` : ""}</div>
+      <div class="tags"><span class="tag">У нас: ${esc(t.ourStatus)}</span><span class="tag">Оригінал: ${esc(t.origStatus)}</span>${t.collab ? `<span class="tag">Колаб: ${esc(t.collab)}</span>` : ""}${t.assignees ? `<span class="tag">👤 ${esc(t.assignees)}</span>` : ""}</div>
       ${st || up ? `<div class="dates small">${st ? `<span title="${fmtDate(st)}">Почато: ${ago(st)}</span>` : ""}${up ? `<span class="${stale ? "stale" : ""}" title="${fmtDate(up)}">${stale ? "⚠ " : ""}Останнє оновлення: ${ago(up)}</span>` : ""}</div>` : ""}
       <div class="small">Перекладено ${s.translated} / ${s.total}</div>
       <div class="bar"><i style="width:${pct(s.translated, s.total)}%"></i></div>
@@ -183,8 +207,8 @@ function render() {
       <div class="small">${orig ? `<a href="${esc(orig)}" target="_blank" rel="noopener">Оригінал</a>` : ""} ${site ? `· <a href="${esc(site)}" target="_blank" rel="noopener">Наш сайт</a>` : ""}</div>
       <div class="acts">
         <button data-act="detail" data-id="${esc(t.id)}">Деталі</button>
-        <button data-act="edit" data-id="${esc(t.id)}">Редагувати</button>
-        <button data-act="del" data-id="${esc(t.id)}">Видалити</button>
+        ${me.role === "admin" || me.role === "member" ? `<button data-act="edit" data-id="${esc(t.id)}">Редагувати</button>` : ""}
+        ${me.role === "admin" ? `<button data-act="del" data-id="${esc(t.id)}">Видалити</button>` : ""}
       </div></article>`;
   }).join("") || `<p class="small">Нічого не знайдено.</p>`;
 }
@@ -193,7 +217,7 @@ $("#list").addEventListener("click", e => {
   const t = db.Titles.find(x => x.id === b.dataset.id); if (!t) return;
   if (b.dataset.act === "detail") return openDetail(t.id);
   if (b.dataset.act === "edit") return openForm(t);
-  if (b.dataset.act === "del" && confirm(`Видалити «${t.name}» разом з розділами?`)) {
+  if (b.dataset.act === "del" && me.role === "admin" && confirm(`Видалити «${t.name}» разом з розділами?`)) {
     chaptersOf(t.id).forEach(c => { dropTasks(c.id); del("Chapters", c.id); });
     del("Titles", t.id); addLog(`Видалено «${t.name}»`);
   }
@@ -202,7 +226,16 @@ $("#sort").onchange = render;
 $("#search").oninput = render;
 
 // ---- Title form --------------------------------------------------------------
+function fillAssign(t) {                       // admin only: pick everyone responsible from the list of accounts
+  $("#assignWrap").hidden = me.role !== "admin";
+  if (me.role !== "admin") return;
+  const cur = String(t?.assignees || "").split(",").map(x => x.trim()).filter(Boolean);
+  const names = [...new Set([...people, ...cur])];
+  $("#assignBox").innerHTML = names.map(n => `<label><input type="checkbox" name="assignee" value="${esc(n)}" ${cur.some(c => norm(c) === norm(n)) ? "checked" : ""}> ${esc(n)}</label>`).join("")
+    || `<span class="small">Спершу створіть акаунти (кнопка «Акаунти»).</span>`;
+}
 function openForm(t) {
+  if (me.role !== "admin" && me.role !== "member") return;
   editingId = t?.id ?? null;
   const f = $("#formTitle"); f.reset();
   $("#dlgTitleHead").textContent = t ? "Редагувати тайтл" : "Новий тайтл";
@@ -210,15 +243,17 @@ function openForm(t) {
   const b = t && bench(t), hasCh = !!(b && b.ch.length);
   if (t) { const s = stats(t); for (const [k, v] of Object.entries({ ...t, translated: s.translated, published: s.published, started: isoDate(parseDate(t.started)), updated: isoDate(parseDate(t.updated)) })) if (f.elements[k]) f.elements[k].value = v; }
   f.elements.kind.value = kindOf(t);
+  fillAssign(t);
   f.elements.translated.min = hasCh ? b.tr : 0;       // can't go below what the chapters already show
   $("#derivedNote").textContent = hasCh ? `Перекладено не менше за останній розділ із готовою Бетою (${b.tr}). Щоб зменшити — зніміть позначку в розділах.` : "";
   $("#derivedNote").hidden = !hasCh;
   $("#dlgTitle").showModal();
 }
-$("#btnAdd").onclick = () => openForm(null);
-$("#cancelTitle").onclick = () => $("#dlgTitle").close();
+$("#btnAdd").onclick = () => { if (me.role === "admin") openForm(null); };
 $("#formTitle").addEventListener("submit", e => {
-  const d = Object.fromEntries(new FormData(e.target));
+  const fd = new FormData(e.target), d = Object.fromEntries(fd);
+  delete d.assignee;
+  if (me.role === "admin") d.assignees = fd.getAll("assignee").join(", ");   // members cannot reassign projects
   d.total = Math.max(0, +d.total || 0);
   if ("translated" in d) { d.translated = Math.min(d.total, Math.max(0, +d.translated || 0)); d.published = Math.min(d.total, Math.max(0, +d.published || 0)); }
   const old = editingId && db.Titles.find(x => x.id === editingId);
@@ -228,7 +263,7 @@ $("#formTitle").addEventListener("submit", e => {
     if (d.published === so.published) d.published = old.published;
   }
   if (old) { put("Titles", { ...old, ...d }); addLog(`Змінено «${d.name}»`); }
-  else { put("Titles", { id: crypto.randomUUID(), translated: 0, published: 0, ...d }); addLog(`Додано «${d.name}»`); }
+  else if (me.role === "admin") { put("Titles", { id: crypto.randomUUID(), translated: 0, published: 0, ...d }); addLog(`Додано «${d.name}»`); }
 });
 
 // ---- Chapter stages <-> tasks journal -------------------------------------------
@@ -236,7 +271,7 @@ $("#formTitle").addEventListener("submit", e => {
 function syncTask(t, c, k, state) {
   const id = `ch:${c.id}:${k}`, old = db.Tasks.find(x => x.id === id);
   if (state === 0) { if (old) del("Tasks", id); return; }
-  put("Tasks", { id, text: `«${t.name}» — розділ ${c.number}: ${ALL_STAGES[k]}`, done: state === 2, t: old ? old.t : new Date().toISOString() });
+  put("Tasks", { id, text: `«${t.name}» — розділ ${c.number}: ${ALL_STAGES[k]}`, done: state === 2, t: old ? old.t : new Date().toISOString(), owner: old && old.owner ? old.owner : me.name });
 }
 function dropTasks(chapterId) {
   db.Tasks.filter(x => String(x.id).startsWith(`ch:${chapterId}:`)).forEach(x => del("Tasks", x.id));
@@ -271,10 +306,11 @@ function renderDetail() {
     ? `<table class="chtable"><thead><tr><th>Розділ</th>${stg.map(s => `<th>${s[1]}</th>`).join("")}<th></th></tr></thead><tbody>` +
       ch.map(c => `<tr><td class="num">${esc(c.number)}</td>` +
         stg.map(([k]) => `<td><button class="cell s${c[k]}" data-chap="${esc(c.id)}" data-k="${k}" title="${ICON_TITLE[c[k]]}">${ICON[c[k]]}</button></td>`).join("") +
-        `<td><button class="x" data-delchap="${esc(c.id)}" title="Видалити розділ">✕</button></td></tr>`).join("") +
+        (me.role === "guest" ? "<td></td>" : `<td><button class="x" data-delchap="${esc(c.id)}" title="Видалити розділ">✕</button></td>`) + "</tr>").join("") +
       `</tbody></table>`
     : `<p class="small">Розділів ще немає.</p>`;
   box.scrollTop = scroll;
+  $("#chapAdd").hidden = me.role === "guest"; $("#dEdit").hidden = me.role === "guest";
   const inp = $("#chapNum");
   if (ch.length) {
     const max = ch[ch.length - 1].number;
@@ -326,45 +362,94 @@ $("#dSave").onclick = () => {
     }
   }
   setDirty(false);
-  queue.then(() => { if (failures === before) toast("Збережено у таблицю ✓", true); });
+  if (me.role === "guest") toast("Гостьовий режим: зміни видно лише зараз — після перезавантаження вони зникнуть.", true);
+  else queue.then(() => { if (failures === before) toast("Збережено у таблицю ✓", true); });
 };
 $("#dClose").onclick = closeDetail;
 $("#dlgDetail").addEventListener("cancel", e => { if (dirty && !confirm("Є незбережені зміни. Закрити без збереження?")) e.preventDefault(); else dirty = false; });
 $("#dEdit").onclick = () => { if (closeDetail()) openForm(db.Titles.find(x => x.id === detailId)); };
 
 // ---- Log & tasks ---------------------------------------------------------------
-document.querySelectorAll("dialog .close").forEach(b => b.onclick = () => b.closest("dialog").close());
+document.querySelectorAll("dialog:not(#dlgDetail) .x-close").forEach(b => b.onclick = () => b.closest("dialog").close());
 $("#btnLog").onclick = () => {
   $("#logList").innerHTML = [...db.Log].sort((a, b) => String(b.t).localeCompare(String(a.t))).slice(0, 100)
     .map(l => `<li><span class="small">${new Date(l.t).toLocaleString("uk-UA")}</span> ${esc(l.text)}</li>`).join("") || "<li>Порожньо</li>";
   $("#dlgLog").showModal();
 };
-function renderTasks() {
-  // open tasks first, then completed ones; inside each group oldest task first
-  $("#taskList").innerHTML = [...db.Tasks].sort((a, b) => (a.done - b.done) || String(a.t).localeCompare(String(b.t)))
-    .map(t => `<li class="${t.done ? "done" : ""}"><label><input type="checkbox" data-id="${esc(t.id)}" ${t.done ? "checked" : ""}> ${esc(t.text)}</label> <span class="small">${new Date(t.t).toLocaleDateString("uk-UA")}</span></li>`).join("") || "<li>Порожньо</li>";
+// ---- Tasks journal, "My projects", accounts ---------------------------------------
+const norm = s => String(s == null ? "" : s).trim().toLowerCase();
+const isMine = t => String(t.assignees || "").split(",").some(x => norm(x) && norm(x) === norm(me.name));
+function taskHtml(list, showOwner) {
+  const ro = me.role === "guest" ? "disabled" : "";
+  return [...list].sort((a, b) => (a.done - b.done) || String(a.t).localeCompare(String(b.t)))   // open first, oldest first
+    .map(t => `<li class="${t.done ? "done" : ""}"><label><input type="checkbox" data-id="${esc(t.id)}" ${t.done ? "checked" : ""} ${ro}> <span>${esc(t.text)}</span></label> <span class="small">${new Date(t.t).toLocaleDateString("uk-UA")}${showOwner && t.owner ? " · " + esc(t.owner) : ""}</span></li>`).join("");
+}
+function renderTasks() { $("#taskList").innerHTML = taskHtml(db.Tasks, me.role === "admin") || "<li>Порожньо</li>"; }
+function renderMine() {
+  const ts = db.Titles.filter(isMine).sort((a, b) => a.name.localeCompare(b.name, "uk"));
+  $("#mineProjects").innerHTML = ts.map(t => { const s = stats(t); return `<div class="mine-item"><div><b>${esc(t.name)}</b><div class="small">Перекладено ${s.translated} / ${s.total}</div><div class="bar"><i style="width:${pct(s.translated, s.total)}%"></i></div></div><button data-mine="${esc(t.id)}">Деталі</button></div>`; }).join("")
+    || `<p class="small">Вас ще не призначено на жоден проєкт.</p>`;
+  $("#mineTasks").innerHTML = taskHtml(db.Tasks.filter(t => norm(t.owner) === norm(me.name))) || "<li>Порожньо</li>";
 }
 $("#btnTasks").onclick = () => { renderTasks(); $("#dlgTasks").showModal(); };
+$("#btnMine").onclick = () => { renderMine(); $("#dlgMine").showModal(); };
+$("#mineProjects").addEventListener("click", e => { const b = e.target.closest("[data-mine]"); if (b) openDetail(b.dataset.mine); });
 $("#addTask").onclick = () => {
-  const v = $("#taskText").value.trim(); if (!v) return;
-  put("Tasks", { id: crypto.randomUUID(), text: v, done: false, t: new Date().toISOString() });
+  const v = $("#taskText").value.trim(); if (!v || me.role === "guest") return;
+  put("Tasks", { id: crypto.randomUUID(), text: v, done: false, t: new Date().toISOString(), owner: me.name });
   $("#taskText").value = ""; renderTasks();
 };
-$("#taskList").addEventListener("change", e => {
-  const t = db.Tasks.find(x => x.id === e.target.dataset.id); if (!t) return;
-  put("Tasks", { ...t, done: e.target.checked }); renderTasks();
+function onTaskToggle(e) {
+  const t = db.Tasks.find(x => x.id === e.target.dataset.id); if (!t || me.role === "guest") return;
+  put("Tasks", { ...t, done: e.target.checked }); renderTasks(); if ($("#dlgMine").open) renderMine();
+}
+$("#taskList").addEventListener("change", onTaskToggle);
+$("#mineTasks").addEventListener("change", onTaskToggle);
+
+// Accounts (admin only). Passwords stay on the server; the site only ever sees names and roles.
+const ROLE_LABEL = { admin: "Адмін — повний доступ", member: "Учасник — лише призначені проєкти", guest: "Гість — лише перегляд" };
+let accEditing = null;
+function accErr(msg) { const p = $("#accErr"); p.textContent = msg || ""; p.hidden = !msg; }
+async function loadAccounts() {
+  try {
+    const d = await api({ action: "accounts" });
+    $("#accList").innerHTML = d.accounts.map(a => `<li class="acc"><span><b>${esc(a.name)}</b><br><span class="small">${esc(ROLE_LABEL[a.role] || a.role)}</span></span><span class="acc-btns"><button data-accedit="${esc(a.id)}" data-name="${esc(a.name)}" data-role="${esc(a.role)}">Змінити</button><button data-accdel="${esc(a.id)}" title="Видалити">✕</button></span></li>`).join("")
+      || `<li class="small">Окрім вас, акаунтів ще немає.</li>`;
+  } catch (e) { accErr(errText(e.message)); }
+}
+function resetAccForm() { accEditing = null; $("#accForm").reset(); $("#accName").disabled = false; $("#accSave").textContent = "Додати акаунт"; }
+$("#btnAccounts").onclick = () => { resetAccForm(); accErr(""); loadAccounts(); $("#dlgAccounts").showModal(); };
+$("#accList").addEventListener("click", async e => {
+  const ed = e.target.closest("[data-accedit]"), dl = e.target.closest("[data-accdel]");
+  if (ed) {
+    accEditing = ed.dataset.accedit; $("#accName").value = ed.dataset.name; $("#accName").disabled = true;
+    $("#accRole").value = ed.dataset.role; $("#accPass").value = ""; $("#accSave").textContent = "Зберегти зміни";
+    $("#accPass").placeholder = "залиште порожнім, щоб не змінювати пароль"; $("#accPass").focus();
+  }
+  if (dl && confirm("Видалити цей акаунт?")) {
+    try { await api({ action: "account_delete", id: dl.dataset.accdel }); resetAccForm(); await loadAccounts(); refresh(true); }
+    catch (err) { accErr(errText(err.message)); }
+  }
 });
+$("#accForm").addEventListener("submit", async e => {
+  e.preventDefault(); accErr("");
+  try {
+    await api({ action: "account_save", account: { id: accEditing, name: $("#accName").value, role: $("#accRole").value, password: $("#accPass").value } });
+    resetAccForm(); $("#accPass").placeholder = "мінімум 4 символи"; await loadAccounts(); refresh(true);
+  } catch (err) { accErr(errText(err.message)); }
+});
+
 
 // ---- Auth & startup ---------------------------------------------------------------
 function showApp(on) { $("#login").hidden = on; $("#app").hidden = !on; $("#nav").hidden = !on; }
-function logout() { pw = ""; ss.del("pt_pw"); lastHash = ""; db = { Titles: [], Chapters: [], Tasks: [], Log: [] }; showApp(false); }
+function logout() { pw = ""; ss.del("pt_pw"); lastHash = ""; me = { name: "", role: "" }; people = []; sandboxDirty = false; db = { Titles: [], Chapters: [], Tasks: [], Log: [] }; applyRole(); showApp(false); }
 async function tryLogin() {
   const err = $("#loginErr"); err.hidden = true;
   if (!API_URL || API_URL.startsWith("PASTE")) { err.textContent = "Вкажіть API_URL у config.js"; err.hidden = false; return; }
   pw = $("#pw").value;
   try {
     const d = await api({ action: "read" });
-    checkSchema(d);
+    checkSchema(d); adoptMe(d);
     ss.set("pt_pw", pw); $("#pw").value = "";
     lastHash = JSON.stringify(d); db = normalize(d); showApp(true); render(); setSync("ok");
   } catch (e) {
