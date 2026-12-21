@@ -1,5 +1,5 @@
 // Progress Tracker front-end. Data lives in Google Sheets via apps-script/Code.gs.
-const APP_VERSION = "9";   // must match <html data-v="..."> in index.html
+const APP_VERSION = "10";   // must match <html data-v="..."> in index.html
 if (document.documentElement.dataset.v !== APP_VERSION && window.fatal)
   window.fatal("Файли сайту різних версій (index.html: " + document.documentElement.dataset.v + ", app.js: " + APP_VERSION + "). Завантажте на GitHub ВСІ файли з останнього оновлення.");
 const API_URL = (window.TRACKER_CONFIG || {}).API_URL;
@@ -26,7 +26,9 @@ const safeUrl = u => /^https?:\/\//i.test(u) ? u : "";
 const pct = (a, t) => t > 0 ? Math.min(100, Math.round(a / t * 100)) : 0;
 
 let pw = ss.get("pt_pw") || "";
-let me = { name: "", role: "" }, people = [], sandboxDirty = false;   // who is logged in; guest edits live only in memory
+let me = { name: "", role: "" }, people = [], sandboxDirty = false;
+let hideDone = false;   // hide projects whose status "У нас" is "Завершено"
+try { hideDone = localStorage.getItem("pt_hide_done") === "1"; } catch {}   // who is logged in; guest edits live only in memory
 let db = { Titles: [], Chapters: [], Tasks: [], Log: [] };
 let lastHash = "", pending = 0, editingId = null, detailId = null;
 
@@ -57,6 +59,7 @@ function applyRole() {
   $("#who").textContent = me.name ? "👤 " + me.name : "";
   $("#btnAdd").hidden = r !== "admin";
   $("#btnAccounts").hidden = r !== "admin";
+  $("#btnTeam").hidden = r !== "admin";
   $("#btnLog").hidden = r === "member" || !r;
   $("#btnMine").hidden = r === "guest" || !r;
   $("#taskAdd").hidden = r === "guest";
@@ -96,7 +99,7 @@ async function refresh(force) {
     const h = JSON.stringify(d);
     if (force || h !== lastHash) {
       lastHash = h; db = normalize(d); render();
-      if ($("#dlgDetail").open) renderDetail(); if ($("#dlgTasks").open) renderTasks(); if ($("#dlgMine").open) renderMine();
+      if ($("#dlgDetail").open) renderDetail(); if ($("#dlgTasks").open) renderTasks(); if ($("#dlgMine").open) renderMine(); if ($("#dlgTeam").open) renderTeam();
     }
     setSync("ok");
   } catch (e) {
@@ -177,7 +180,10 @@ function render() {
   const q = $("#search").value.trim().toLowerCase();
   const mode = $("#sort").value;
   const ready = t => { const s = stats(t); return pct(s.translated, s.total); };
+  const doneN = db.Titles.filter(t => t.ourStatus === "Завершено").length;
+  $("#btnDone").textContent = hideDone ? `Показати завершені (${doneN})` : "Сховати завершені";
   const list = db.Titles
+    .filter(t => !(hideDone && t.ourStatus === "Завершено"))
     .filter(t => !q || t.name.toLowerCase().includes(q) || String(t.codename || "").toLowerCase().includes(q))
     .sort((a, b) =>
       mode === "most" ? ready(b) - ready(a) :
@@ -191,11 +197,12 @@ function render() {
     `<span>Тайтлів: <b>${db.Titles.length}</b></span>` +
     `<span>В процесі: <b>${db.Titles.filter(t => t.ourStatus === "В процесі").length}</b></span>` +
     `<span>Перекладено: <b>${all.reduce((s, x) => s + x.translated, 0)}</b></span>` +
-    `<span>Викладено: <b>${all.reduce((s, x) => s + x.published, 0)}</b></span>`;
+    `<span>Викладено: <b>${all.reduce((s, x) => s + x.published, 0)}</b></span>` +
+    `<span>Залишилось розділів: <b>${db.Titles.filter(t => t.ourStatus === "В процесі").reduce((n, t) => { const x = stats(t); return n + Math.max(0, x.total - x.translated); }, 0)}</b></span>`;
 
   $("#list").innerHTML = list.map(t => {
     const s = stats(t), orig = safeUrl(t.origUrl), site = safeUrl(t.siteUrl);
-    const st = parseDate(t.started), up = parseDate(t.updated), stale = isStale(up);
+    const st = parseDate(t.started), up = parseDate(t.updated), stale = isStale(up), left = Math.max(0, s.total - s.translated);
     return `<article class="item${stale ? " is-stale" : ""}">
       <h3><span>${esc(t.name)}</span><span class="small">${pct(s.translated, s.total)}% перекладено</span></h3>
       <div class="tags"><span class="tag">У нас: ${esc(t.ourStatus)}</span><span class="tag">Оригінал: ${esc(t.origStatus)}</span>${t.collab ? `<span class="tag">Колаб: ${esc(t.collab)}</span>` : ""}${t.assignees ? `<span class="tag">👤 ${esc(t.assignees)}</span>` : ""}</div>
@@ -204,6 +211,7 @@ function render() {
       <div class="bar"><i style="width:${pct(s.translated, s.total)}%"></i></div>
       <div class="small">Викладено ${s.published} / ${s.total}</div>
       <div class="bar pub"><i style="width:${pct(s.published, s.total)}%"></i></div>
+      ${t.ourStatus === "В процесі" && s.total > 0 ? `<div class="small left">${left ? "До завершення: " + plural(left, ["розділ", "розділи", "розділів"]) : "Усі розділи перекладено"}</div>` : ""}
       <div class="small">${orig ? `<a href="${esc(orig)}" target="_blank" rel="noopener">Оригінал</a>` : ""} ${site ? `· <a href="${esc(site)}" target="_blank" rel="noopener">Наш сайт</a>` : ""}</div>
       <div class="acts">
         <button data-act="detail" data-id="${esc(t.id)}">Деталі</button>
@@ -223,6 +231,7 @@ $("#list").addEventListener("click", e => {
   }
 });
 $("#sort").onchange = render;
+$("#btnDone").onclick = () => { hideDone = !hideDone; try { localStorage.setItem("pt_hide_done", hideDone ? "1" : "0"); } catch {} render(); };
 $("#search").oninput = render;
 
 // ---- Title form --------------------------------------------------------------
@@ -401,10 +410,39 @@ $("#addTask").onclick = () => {
 };
 function onTaskToggle(e) {
   const t = db.Tasks.find(x => x.id === e.target.dataset.id); if (!t || me.role === "guest") return;
-  put("Tasks", { ...t, done: e.target.checked }); renderTasks(); if ($("#dlgMine").open) renderMine();
+  put("Tasks", { ...t, done: e.target.checked }); renderTasks(); if ($("#dlgMine").open) renderMine(); if ($("#dlgTeam").open) renderTeam();
 }
 $("#taskList").addEventListener("change", onTaskToggle);
 $("#mineTasks").addEventListener("change", onTaskToggle);
+
+// Team journal (admin): hand out tasks and see each person's progress.
+function renderTeam() {
+  const sel = $("#teamPerson"), keep = sel.value;
+  sel.innerHTML = people.map(n => `<option>${esc(n)}</option>`).join("");
+  if (keep && people.includes(keep)) sel.value = keep;
+  const section = (title, tasks, projs) => {
+    const done = tasks.filter(t => t.done).length;
+    return `<section class="person"><h3><span>${esc(title)}</span><span class="small">виконано ${done} з ${tasks.length}</span></h3>
+      <div class="bar pub"><i style="width:${pct(done, tasks.length)}%"></i></div>
+      ${projs ? `<div class="small">${projs.length ? "Проєкти: " + projs.map(t => { const s = stats(t); return `${esc(t.name)} (${s.translated}/${s.total})`; }).join(", ") : "Проєктів не призначено"}</div>` : ""}
+      <ul class="tasklist">${taskHtml(tasks) || "<li class=\"small\">Завдань немає</li>"}</ul></section>`;
+  };
+  const known = people.map(n => section(n, db.Tasks.filter(t => norm(t.owner) === norm(n)),
+    db.Titles.filter(t => String(t.assignees || "").split(",").some(x => norm(x) === norm(n)))));
+  const loose = db.Tasks.filter(t => !people.some(n => norm(n) === norm(t.owner)));
+  $("#teamList").innerHTML = known.join("") + (loose.length ? section("Без виконавця", loose, null) : "")
+    || `<p class="small">Спершу створіть акаунти (кнопка «Акаунти»).</p>`;
+}
+$("#btnTeam").onclick = () => { renderTeam(); $("#dlgTeam").showModal(); };
+$("#teamForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const text = $("#teamText").value.trim(), who = $("#teamPerson").value;
+  if (!text || !who) return;
+  put("Tasks", { id: crypto.randomUUID(), text, done: false, t: new Date().toISOString(), owner: who });
+  addLog(`Завдання для ${who}: ${text}`);
+  $("#teamText").value = ""; renderTeam();
+});
+$("#teamList").addEventListener("change", onTaskToggle);
 
 // Accounts (admin only). Passwords stay on the server; the site only ever sees names and roles.
 const ROLE_LABEL = { admin: "Адмін — повний доступ", member: "Учасник — лише призначені проєкти", guest: "Гість — лише перегляд" };

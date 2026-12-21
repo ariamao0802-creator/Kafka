@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="uk" data-v="9">
+<html lang="uk" data-v="10">
 <head>
 <meta charset="utf-8">
 <script>
@@ -23,7 +23,7 @@ window.addEventListener("unhandledrejection", function (e) { window.fatal("По�
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Трекер прогресу</title>
 <script>try{var t=localStorage.getItem("pt_theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <header>
@@ -35,6 +35,7 @@ window.addEventListener("unhandledrejection", function (e) { window.fatal("По�
       <span id="sync" class="small" title="Стан синхронізації">●</span>
       <button id="btnMine" hidden>Мої проєкти</button>
       <button id="btnTasks">Завдання</button>
+      <button id="btnTeam" hidden>Команда</button>
       <button id="btnLog" hidden>Журнал змін</button>
       <button id="btnAccounts" hidden>Акаунти</button>
       <button id="btnLogout">↪ Вийти</button>
@@ -62,6 +63,7 @@ window.addEventListener("unhandledrejection", function (e) { window.fatal("По�
         <option value="forgotten">Забуте</option>
       </select>
       <input id="search" placeholder="Пошук…">
+      <button id="btnDone" title="Проєкти зі статусом «Завершено»"></button>
       <button id="btnAdd" class="primary" hidden>+ Новий тайтл</button>
     </div>
     <div id="stats" class="stats"></div>
@@ -145,6 +147,16 @@ window.addEventListener("unhandledrejection", function (e) { window.fatal("По�
   <ul id="taskList" class="tasklist"></ul>
 </dialog>
 
+<dialog id="dlgTeam">
+  <div class="dlg-head"><h2>Команда: завдання і прогрес</h2><button type="button" class="x-close" aria-label="Закрити">✕</button></div>
+  <form id="teamForm" class="teamform">
+    <input id="teamText" placeholder="Нове завдання…" maxlength="200" required>
+    <select id="teamPerson" aria-label="Кому"></select>
+    <button type="submit" class="primary">Призначити</button>
+  </form>
+  <div id="teamList"></div>
+</dialog>
+
 <dialog id="dlgAccounts">
   <div class="dlg-head"><h2>Акаунти</h2><button type="button" class="x-close" aria-label="Закрити">✕</button></div>
   <p class="small">Пароль визначає, хто увійшов. Ваш власний пароль (Admin) задається в Apps Script і тут не показується.</p>
@@ -163,7 +175,7 @@ window.addEventListener("unhandledrejection", function (e) { window.fatal("По�
   </form>
 </dialog>
 
-<script src="config.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="config.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

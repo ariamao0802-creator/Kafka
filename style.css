@@ -113,3 +113,8 @@ dialog input[type=checkbox]{width:auto}
   .chtable .x{padding:.2rem .1rem}
   .row3{gap:.3rem}
 }
+.left{font-weight:600;margin:.2rem 0}
+.teamform{display:grid;grid-template-columns:1fr auto auto;gap:.5rem;margin:.5rem 0 1rem}
+.person{border-top:1px solid var(--line);padding:.6rem 0}
+.person h3{margin:.2rem 0;display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:baseline}
+@media(max-width:480px){.teamform{grid-template-columns:1fr}}
